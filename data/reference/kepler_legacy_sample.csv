@@ -1,16 +1,37 @@
 # Kepler Asteroseismic LEGACY sample: observed global asteroseismic
 # parameters and inferred fundamental stellar properties.
-# Sources:
-#   - Lund, M. N., Silva Aguirre, V., Davies, G. R., et al. 2017, ApJ, 835, 172,
-#     "Standing on the Shoulders of Dwarfs: the Kepler Asteroseismic LEGACY
-#     Sample I. Oscillation Mode Parameters" (Teff, [Fe/H], numax, vsini).
-#   - Silva Aguirre, V., Lund, M. N., Antia, H. M., et al. 2017, ApJ, 835, 173,
-#     "Standing on the Shoulders of Dwarfs: the Kepler Asteroseismic LEGACY
-#     Sample II. Radii, Masses, and Ages" (mass, radius, age, Xc; reported as
-#     the combined range across the seven modeling pipelines used).
-#   - Values below reproduced via Table 6 of Bellinger, E. P. et al. 2020, A&A
-#     633, A153 (https://www.aanda.org/articles/aa/full_html/2020/01/aa36666-19/T6.html),
-#     which republishes the Lund/Silva Aguirre parameters for these targets.
+#
+# PRIMARY SOURCES (verified against the papers' own text/tables, 2026-11-29):
+#   - teff_k, feh_dex, numax_uhz, vsini_km_s are the observational inputs,
+#     taken directly from Lund, M. N., Silva Aguirre, V., Davies, G. R., et
+#     al. 2017, ApJ, 835, 172 ("...LEGACY Sample I. Oscillation Mode
+#     Parameters"), Table B3. Confirmed by direct PDF fetch: for KIC
+#     2837475, Table B3 gives numax=1557.6(+8.2/-9.2) uHz, Teff=6614+-77 K,
+#     [Fe/H]=0.01+-0.1 dex -- exact match to the row below.
+#   - mass_msun/radius_rsun/age_gyr/xc (as [lo; hi] ranges) are the modeled
+#     outputs, from Silva Aguirre, V., Lund, M. N., Antia, H. M., et al.
+#     2017, ApJ, 835, 173 ("...LEGACY Sample II. Radii, Masses, and Ages").
+#     That paper's own PDF text states the per-pipeline (7 independent
+#     modeling teams) results are published only in its online
+#     supplementary tables, not inline in the paper -- so these ranges are
+#     reproduced via Table 6 of Bellinger, E. P. et al. 2020, A&A 633, A153
+#     (https://www.aanda.org/articles/aa/full_html/2020/01/aa36666-19/T6.html),
+#     which republishes them and states explicitly: "Inferred parameter
+#     values are taken considering all the results from the methods
+#     described in Silva Aguirre et al. (2017)". This is the LEGACY II
+#     paper's own combined result, not an independent re-analysis.
+#
+# NOTE ON OTHER PUBLISHED VALUES FOR THESE STARS: other papers (e.g. an SPI
+# pipeline re-analysis, a separate surface-correction study) report mass/
+# radius/age for some of these same KIC stars that differ by a few percent
+# from the values below. Those are *different, independent* re-analyses of
+# the oscillation data, not Silva Aguirre et al. 2017 itself -- the LEGACY
+# II paper's own abstract notes ~2% radius / ~4% mass / ~10% age scatter
+# *among its own seven pipelines*, which is reflected in the [lo; hi]
+# columns here. If citing a single number in a thesis, cite "Silva Aguirre
+# et al. 2017, combined range" and use these ranges/midpoints -- do not mix
+# in numbers from the other, unrelated papers.
+#
 # mass_msun/radius_rsun/age_gyr/xc are reported as midpoints of the published
 # [lower; upper] range across modeling pipelines; the _lo/_hi columns keep
 # the original bounds for honest uncertainty propagation.
