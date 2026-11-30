@@ -106,6 +106,17 @@ def test_generated_report_has_excluded_snapshot_section_consistent_with_csv():
     assert f"| {summary['excluded']['age_over_14_gyr']['count']} |" in markdown
 
 
+def test_external_validation_is_packaged_and_psi_is_labelled_operational():
+    validation = REPORT / "04_part4_computational_implementation" / "validation"
+    summary = json.loads((validation / "external_validation_summary.json").read_text(encoding="utf-8"))
+    rows = pd.read_csv(validation / "external_validation.csv")
+    # PSI has no cited formula yet: it must never be presented as a sourced metric.
+    assert summary["psi_status"].startswith("operational definition, not from a cited formula")
+    assert (rows["benchmark_id"] == "Model S").sum() == 1
+    assert summary["kepler_legacy"]["stars"] == int(rows["benchmark_id"].str.startswith("KIC").sum())
+    assert np.isfinite(rows[["delta_n", "rms", "psi"]].to_numpy(dtype=float)).all()
+
+
 def test_paper_report_manifest_hashes_match():
     manifest = pd.read_csv(REPORT / "MANIFEST.csv")
     for row in manifest.itertuples(index=False):

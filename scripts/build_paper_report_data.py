@@ -120,9 +120,16 @@ def _coverage_sentence(source_rows: list[dict]) -> str:
     missing = [mass for mass in assessment.get("target_masses_msun", []) if mass not in covered]
     sentence = (
         f"The current repository evidence contains {len(source_rows)} imported MESA-Web snapshots from "
-        f"{track_count} evolutionary track{'s' if track_count != 1 else ''} "
-        f"(initial masses {masses[0]:g}-{masses[-1]:g} \\(M_\\odot\\)). "
+        f"{track_count} MESA-Web job{'s' if track_count != 1 else ''} covering {len(masses)} distinct "
+        f"star{'s' if len(masses) != 1 else ''} (initial masses {', '.join(f'{m:g}' for m in masses)} "
+        "\\(M_\\odot\\))"
     )
+    if len(masses) < track_count:
+        sentence += (
+            "; jobs that share an initial mass use identical physics and differ only in how often MESA-Web "
+            "saved a profile, so they sample the same star"
+        )
+    sentence += ". "
     if missing:
         sentence += (
             "Target masses of " + ", ".join(f"{mass:g}" for mass in missing)
@@ -380,6 +387,95 @@ def _screen_without_exclusions(
         "anomaly_rate": _anomaly_rate(int(anomalies), analysed),
         "analysis_failures": failures,
     }
+
+
+PSI_STATUS = (
+    "operational definition, not from a cited formula: PSI = 1 / (1 + RMS of log10(predicted/reference)) "
+    "for Model S, and 1 / (1 + RMS of the fractional mass/age offsets) for Kepler LEGACY. Chapter 3 names "
+    "PSI but gives no formula; replace this if the thesis adopts a sourced definition."
+)
+
+
+def _snapshot_nearest_age(job: Path, target_age_gyr: float) -> dict:
+    snapshots = list_mesa_profiles(job)
+    ages = [float(read_mesa_profile_header(snap["path"])["star_age"]) / 1e9 for snap in snapshots]
+    best = int(np.argmin([abs(age - target_age_gyr) for age in ages]))
+    return {**snapshots[best], "age_gyr": ages[best]}
+
+
+def _external_validation(jobs: list[Path], validation_dir: Path) -> dict:
+    """Chapter 3 external validation using stellar_analyzer.core.external_validation unchanged."""
+
+    from stellar_analyzer.core.external_validation import (
+        load_kepler_legacy_sample, validate_against_kepler_legacy, validate_pipeline_result,
+    )
+
+    initial_mass = {job: float(read_mesa_profile_header(list_mesa_profiles(job)[0]["path"])["initial_mass"])
+                    for job in jobs}
+    rows = []
+
+    def nearest_track(mass: float) -> Path:
+        return min(jobs, key=lambda job: (abs(initial_mass[job] - mass), job.name))
+
+    solar_job = nearest_track(1.0)
+    solar = _snapshot_nearest_age(solar_job, 4.57)
+    solar_result = analyze_profile(load_mesa_web_job(solar_job, int(solar["profile_number"])))
+    model_s = validate_pipeline_result(solar_result)["model_s"]
+    rows.append({
+        "reference": "Model S (Christensen-Dalsgaard et al. 1996)",
+        "comparison_type": "radial density profile + global n",
+        "computed_track": solar_job.name, "computed_initial_mass_msun": initial_mass[solar_job],
+        "computed_profile_number": int(solar["profile_number"]), "computed_age_gyr": solar["age_gyr"],
+        "benchmark_id": "Model S", "delta_n": model_s["delta_n"], "rms": model_s["rms"], "psi": model_s["psi"],
+        "central_value_error": model_s["central_value_error"], "consistent": model_s["consistent"],
+        "metric_meaning": "delta_n = n_global(MESA) - n_global(Model S, same fitter); rms = fractional RMS of "
+                          "rho(r/R); central_value_error = relative central-pressure error",
+        "reference_n_global": model_s["details"]["ssm_n_global"],
+    })
+
+    for star in load_kepler_legacy_sample().itertuples(index=False):
+        job = nearest_track(float(star.mass_msun))
+        snapshot = _snapshot_nearest_age(job, float(star.age_gyr))
+        result = analyze_profile(load_mesa_web_job(job, int(snapshot["profile_number"])))
+        kepler = validate_against_kepler_legacy(
+            mass_msun=result["input"]["mass"], teff_k=result["input"]["teff"], age_gyr=result["input"]["age"],
+            kic=int(star.kic),
+        ).to_dict()
+        rows.append({
+            "reference": "Kepler LEGACY (Silva Aguirre et al. 2017)",
+            "comparison_type": "fundamental parameters (mass, age); no internal profile available",
+            "computed_track": job.name, "computed_initial_mass_msun": initial_mass[job],
+            "computed_profile_number": int(snapshot["profile_number"]), "computed_age_gyr": snapshot["age_gyr"],
+            "benchmark_id": f"KIC {int(star.kic)}", "delta_n": kepler["delta_n"], "rms": kepler["rms"],
+            "psi": kepler["psi"], "central_value_error": kepler["central_value_error"],
+            "consistent": kepler["consistent"],
+            "metric_meaning": "delta_n = fractional mass offset; rms = RMS of fractional mass/age offsets; "
+                              "central_value_error = fractional age offset",
+            "reference_n_global": "",
+        })
+
+    _write_csv(validation_dir / "external_validation.csv", rows)
+    kepler_rows = [row for row in rows if row["benchmark_id"] != "Model S"]
+    summary = {
+        "module": "stellar_analyzer.core.external_validation (used unchanged)",
+        "psi_status": PSI_STATUS,
+        "model_s": {key: rows[0][key] for key in ("computed_track", "computed_profile_number", "computed_age_gyr",
+                                                    "delta_n", "rms", "psi", "central_value_error", "consistent",
+                                                    "reference_n_global")},
+        "kepler_legacy": {
+            "stars": len(kepler_rows),
+            "consistent": sum(bool(row["consistent"]) for row in kepler_rows),
+            "mean_abs_mass_offset": float(np.mean([abs(row["delta_n"]) for row in kepler_rows])),
+            "mean_rms": float(np.mean([row["rms"] for row in kepler_rows])),
+            "note": "parameter-level check only: the catalogue has no internal radial profiles",
+        },
+    }
+    _write_json(validation_dir / "external_validation_summary.json", summary)
+    return summary
+
+
+def _optional_json(path: Path) -> dict | None:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
 def _percent(rate: float | None) -> str:
@@ -954,6 +1050,9 @@ Important interpretation notes:
          "folds": leave_one_track_out([row["track_id"] for row in source_rows])},
     )
 
+    external_summary = _external_validation(jobs, part4 / "validation")
+    distinct_masses = sorted({round(float(row["initial_mass_msun"]), 3) for row in source_rows})
+
     _write_json(
         part1 / "bootstrap_protocol.json",
         {
@@ -972,11 +1071,15 @@ Important interpretation notes:
             **training_status,
             "evidence_package_models": len(snapshots),
             "evidence_package_tracks": len(jobs),
+            "evidence_package_distinct_stars": len(distinct_masses),
             "paper_target_models": 50000,
             "architecture_implemented": True,
             "split_required": {"training_percent": 70, "validation_percent": 15, "test_percent": 15},
             "split_method": "random per-snapshot permutation (seeded); snapshots of one track can appear in several splits",
             "training_command": ".venv\\Scripts\\python.exe -m stellar_analyzer train-pinn --config configs\\pinn_training.json",
+            "leave_one_track_out": _optional_json(PROJECT_ROOT / "outputs" / "leave_one_track_out" / "results.json"),
+            "attention_heads_comparison": _optional_json(
+                PROJECT_ROOT / "outputs" / "attention_heads_comparison" / "results.json"),
         },
     )
     _write_json(
@@ -1008,6 +1111,7 @@ Important interpretation notes:
             ),
             "hydrostatic_pass_count": sum(row["hydrostatic_ok_5_percent"] for row in quality_rows),
             "hydrostatic_fail_count": sum(not row["hydrostatic_ok_5_percent"] for row in quality_rows),
+            "external_validation": external_summary,
             "external_multitrack_ready": multitrack["ready"],
             "external_multitrack_errors": multitrack["errors"],
             "test_command": ".venv\\Scripts\\python.exe -m pytest -q",

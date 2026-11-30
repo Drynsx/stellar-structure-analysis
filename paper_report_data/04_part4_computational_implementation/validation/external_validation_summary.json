@@ -1,0 +1,22 @@
+{
+  "module": "stellar_analyzer.core.external_validation (used unchanged)",
+  "psi_status": "operational definition, not from a cited formula: PSI = 1 / (1 + RMS of log10(predicted/reference)) for Model S, and 1 / (1 + RMS of the fractional mass/age offsets) for Kepler LEGACY. Chapter 3 names PSI but gives no formula; replace this if the thesis adopts a sourced definition.",
+  "model_s": {
+    "computed_track": "MESA-Web_Job_03242664908",
+    "computed_profile_number": 8,
+    "computed_age_gyr": 4.6,
+    "delta_n": 0.6158987216558418,
+    "rms": 0.04655051211478403,
+    "psi": 0.979341286736677,
+    "central_value_error": 0.021625357891814464,
+    "consistent": false,
+    "reference_n_global": 2.468653010321159
+  },
+  "kepler_legacy": {
+    "stars": 4,
+    "consistent": 2,
+    "mean_abs_mass_offset": 0.05700821279164621,
+    "mean_rms": 0.09794944447434245,
+    "note": "parameter-level check only: the catalogue has no internal radial profiles"
+  }
+}
