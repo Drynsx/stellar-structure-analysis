@@ -62,8 +62,9 @@ workspace-owned base temp:
 .venv\Scripts\python.exe -m pytest -q --basetemp .pytest-tmp-run
 ```
 
-Tests live in `tests/` (`test_cli_and_pinn.py`, `test_paper_report_data.py`,
-`test_smoke.py`).
+Tests live in `tests/`. The 5 `test_db_storage.py` integration tests skip
+unless `STELLAR_ANALYZER_DATABASE_URL` points at a live PostgreSQL; every other
+skip is a bug.
 
 ## Architecture
 
@@ -97,11 +98,27 @@ with actual argparse options when adding/changing flags.
 - `uncertainty.py` — bootstrap resampling for global-fit uncertainty.
 - `constants.py` — CGS physical constants used throughout.
 - `validation.py` — input validation helpers.
+- `external_validation.py` — the one Phase 8 implementation (Model S +
+  Kepler LEGACY, `data/reference/`). Its PSI is an operational definition,
+  not a cited formula; label it that way in any report.
+- `evolution_stage.py` — classifies a snapshot's evolutionary stage.
+
+**Storage** (`stellar_analyzer/db/`): the one PostgreSQL module (psycopg2).
+Never add a second storage module.
 
 **ML** (`stellar_analyzer/ml/`): `training_data.py` prepares PINN
 datasets (`.npz`/`.h5`) from one or more MESA-Web jobs; `pinn_model.py`
 defines and trains the physics-informed network, used by the `train-pinn`,
-`predict`, and `validate-pinn` CLI commands.
+`predict`, and `validate-pinn` CLI commands. `track_holdout.py` runs
+leave-one-track-out validation (`scripts/leave_one_track_out_pinn.py`), holding
+out one *star* per fold — jobs are grouped by initial mass because some
+MESA-Web jobs are the same run saved at a different profile cadence.
+
+**Data**: only `data/raw/MESA-Web_Job_03242664908` (1.0 Msun) is in git; the
+other raw jobs (~6.5 GB) live on the author's disk, listed in
+`data/raw/mesa_web_jobs_manifest.csv`. Snapshots older than 14 Gyr are
+excluded everywhere, and excluded snapshots (age, piecewise success=False) are
+reported as their own line item in Section 4.3, never dropped silently.
 
 **UI/output**: `ui.py` wraps `rich` console output (banners, tables, guides,
 error formatting) used by the CLI; `visualization.py` (`PLOT_FIELDS`) renders
@@ -113,7 +130,16 @@ graph workspace.
 regenerates the `paper_report_data/` Chapter 3 evidence package (global fits,
 deviation profiles, anomaly screening, traceability manifest) from bundled and
 `--extra-job` MESA-Web tracks — run after any change to fitting/deviation math
-that should be reflected in the thesis evidence.
+that should be reflected in the thesis evidence. It also picks up
+`outputs/leave_one_track_out/results.json` and
+`outputs/attention_heads_comparison/results.json` if present, so run those
+first. The thesis build (needs the raw jobs on disk; bootstrap results are
+cached in `data/processed/bootstrap_partial.jsonl`):
+
+```powershell
+$jobs = Get-ChildItem data/raw -Directory -Filter 'MESA-Web_Job_*' | Where-Object Name -ne 'MESA-Web_Job_03242664908' | ForEach-Object { '--extra-job'; $_.FullName }
+.venv\Scripts\python.exe scripts\build_paper_report_data.py @jobs --max-snapshots-per-job 8 --bootstrap 1000 --seed 42 --bundle
+```
 
 `src/` contains older standalone scripts (`calc_polytrope.py`,
 `data_prep_mesa.py`, `result_saver.py`) predating the `stellar_analyzer`
