@@ -24,23 +24,29 @@ def test_paper_report_data_is_complete_and_consistent():
     anomaly_screening = pd.read_csv(part3 / "anomaly_screening.csv")
     radial_drivers = pd.read_csv(part2 / "radial_deviation_profiles.csv")
 
-    assert len(sources) == len(parameters) == len(residuals) == 8
+    n_profiles = len(sources)
+    assert n_profiles >= 8
+    assert len(parameters) == len(residuals) == n_profiles
     assert len(anomaly_screening) == len(residuals)
     assert residuals["anomaly_threshold"].eq(5.0).all()
-    assert anomaly_screening["classification"].eq("Normal").all()
+    expected = np.where(residuals["delta_global"].abs() > 5.0, "Anomaly", "Normal")
+    assert (anomaly_screening["classification"].to_numpy() == expected).all()
     assert (part3 / "section_4_3_anomaly_screening.md").read_text(encoding="utf-8").startswith(
         "### 4.3 Anomaly Screening and Candidate Identification"
     )
     assert parameters["n_points_processed"].eq(500).all()
-    assert len(local) == 8 * 500
-    assert len(radial_drivers) == 8 * 500
+    assert len(local) == n_profiles * 500
+    assert len(radial_drivers) == n_profiles * 500
     assert contributions.groupby("star_id")["absolute_contribution_percent"].sum().pipe(
         lambda values: np.allclose(values, 100.0)
     )
 
     readiness = json.loads((REPORT / "04_part4_computational_implementation" / "machine_learning" / "training_readiness.json").read_text(encoding="utf-8"))
-    assert readiness["pinn_trained"] is False
-    assert readiness["available_models"] == 8
+    assert readiness["evidence_package_models"] == n_profiles
+    if readiness["pinn_trained"]:
+        split = readiness["metrics"]["split_sizes"]
+        assert min(split.values()) >= 1
+        assert np.isfinite(readiness["metrics"]["test_loss"])
 
 
 def test_paper_report_manifest_hashes_match():

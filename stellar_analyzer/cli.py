@@ -216,6 +216,8 @@ def _run_command_guide(command: str) -> None:
         ]
     elif command == "validate-pinn":
         argv = ["validate-pinn", "--profile", _ask("MESA profile number", default="8")]
+    elif command == "validate-external":
+        argv = ["validate-external", "mesa", "--profile", _ask("MESA profile number", default="8")]
     else:
         raise ValueError(f"No interactive guide is defined for {command}")
 

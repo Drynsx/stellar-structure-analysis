@@ -16,6 +16,8 @@ from stellar_analyzer.core.deviation_drivers import (
     calculate_delta_n_nuc,
     calculate_delta_n_rad,
     calculate_global_residual,
+    compute_local_global_consistency,
+    compute_relative_contributions,
 )
 from stellar_analyzer.core.global_fit import fit_global_polytrope
 from stellar_analyzer.core.local_fit import calculate_local_n_with_diagnostics
@@ -166,6 +168,8 @@ def _analyze_profile(
         "delta_n_deg": float(np.average(delta_deg, weights=np.abs(weights))),
     }
 
+    local_global_consistency = compute_local_global_consistency(local_n, rfrac, global_fit.n_global)
+
     return {
         "input": asdict(request),
         "source": source,
@@ -176,6 +180,8 @@ def _analyze_profile(
         "n_local": local_n.tolist(),
         "local_n_diagnostics": local_n_diagnostics.to_dict(),
         "deviation_factors": deltas,
+        "contribution_percent": compute_relative_contributions(deltas),
+        "local_global_consistency": local_global_consistency,
         "anomaly_score": residual.delta_global,
         "status": "Anomaly" if residual.status == "ANOMALOUS" else "Normal",
         "residual": asdict(residual),

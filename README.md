@@ -51,7 +51,26 @@ physical drivers explain them.
   `pip install -e ".[db]"`; see "Database storage" below).
 - Chapter 3 evidence package under `paper_report_data/`.
 
+## Prerequisites
+
+- Python 3.10 or newer ([python.org/downloads](https://www.python.org/downloads/))
+- git (to clone the repository)
+- Windows, macOS, or Linux
+
+Check your Python version first:
+
+```powershell
+python --version
+```
+
 ## Install and run
+
+Clone the repository:
+
+```powershell
+git clone https://github.com/Drynsx/stellar-structure-analysis.git
+cd stellar-structure-analysis
+```
 
 Recommended local setup on Windows PowerShell:
 
@@ -268,18 +287,24 @@ Prepare the bundled dataset:
 ```
 
 For the thesis training target, use at least eight MESA-Web tracks and at least
-150 total profiles:
+150 total profiles. Job folders live under `data\raw\` (see
+`data\raw\mesa_web_jobs_manifest.csv` for the initial mass of each bundled job).
+Only the small 1.0 \(M_\odot\) job `MESA-Web_Job_03242664908` is versioned in git;
+the other eleven job folders (about 6.5 GB) are kept outside the repository and
+must be copied into `data\raw\` before re-running the multitrack commands. The
+derived `data\processed\pinn_dataset.npz` and `paper_report_data\` are versioned,
+so the reported numbers can be inspected without the raw jobs:
 
 ```powershell
 .\stellar prepare-pinn `
-  --job data\raw\MESA-Web_0.8M `
-  --job data\raw\MESA-Web_1.0M `
-  --job data\raw\MESA-Web_1.2M `
-  --job data\raw\MESA-Web_1.5M `
-  --job data\raw\MESA-Web_2.0M `
-  --job data\raw\MESA-Web_3.0M `
-  --job data\raw\MESA-Web_4.0M `
-  --job data\raw\MESA-Web_5.0M `
+  --job data\raw\MESA-Web_Job_07072672332 `
+  --job data\raw\MESA-Web_Job_08042673000 `
+  --job data\raw\MESA-Web_Job_07232672690 `
+  --job data\raw\MESA-Web_Job_03242664908 `
+  --job data\raw\MESA-Web_Job_08042672992 `
+  --job data\raw\MESA-Web_Job_08042672994 `
+  --job data\raw\MESA-Web_Job_08042672996 `
+  --job data\raw\MESA-Web_Job_08042672998 `
   --min-samples 150
 ```
 
@@ -384,9 +409,8 @@ Include additional MESA-Web tracks:
 
 ```powershell
 .venv\Scripts\python.exe scripts\build_paper_report_data.py `
-  --extra-job data\raw\MESA-Web_0.8M `
-  --extra-job data\raw\MESA-Web_2.0M `
-  --extra-job data\raw\MESA-Web_5.0M
+  --extra-job data\raw\MESA-Web_Job_08042672992 `
+  --extra-job data\raw\MESA-Web_Job_08042672998
 ```
 
 Important files:
@@ -411,10 +435,16 @@ locked folders. In that case, run with a fresh workspace-owned base temp:
 
 ## Current evidence status
 
-- Current bundled MESA evidence: one 1.0 \(M_\odot\) MESA-Web track with eight
-  snapshots.
-- Current anomaly screening output: all bundled snapshots are normal under the
-  \(|\delta_{global}| > 5.0\) criterion.
-- PINN architecture and dataset tooling are implemented.
-- A scientifically generalizable PINN still requires the planned multitrack
-  dataset, ideally at least eight stars/tracks and at least 150 profiles.
+- Bundled MESA evidence: 12 MESA-Web job folders under `data\raw\`, of which two
+  are duplicate runs (identical inlists, skipped automatically), leaving 10
+  independent tracks with initial masses 0.8-5.0 \(M_\odot\). See
+  `data\raw\mesa_web_jobs_manifest.csv` for initial and final mass, snapshot
+  count and duplicates.
+- Current anomaly screening output (75 snapshots, up to 8 per track): 62 normal
+  and 13 anomalous under \(|\delta_{global}| > 5.0\). All 13 anomalies are in the
+  post-core-helium-burning (AGB) stage of 1.5-5 \(M_\odot\) tracks.
+- PINN trained on 1608 snapshots from the 10 tracks (test loss 0.00904 on a
+  random per-snapshot split; see `models\README.md` for caveats).
+- A scientifically generalizable PINN benefits from at least eight
+  stars/tracks and at least 150 total profiles; the bundled jobs meet this
+  target.

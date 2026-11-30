@@ -7,7 +7,9 @@ from pathlib import Path
 
 import numpy as np
 
-from stellar_analyzer.core.data_loader import StellarModel, iter_hdf5_profiles, list_mesa_profiles, load_mesa_web_job
+from stellar_analyzer.core.data_loader import (
+    StellarModel, deduplicate_mesa_jobs, iter_hdf5_profiles, list_mesa_profiles, load_mesa_web_job,
+)
 from stellar_analyzer.core.pipeline import analyze_profile
 from stellar_analyzer.ml.pinn_model import DELTA_NAMES, build_input_features, transform_delta_n
 
@@ -57,21 +59,32 @@ def prepare_mesa_datasets(
 ) -> dict:
     """Convert snapshots from one or more MESA-Web jobs into sequence tensors."""
 
-    jobs = [Path(job) for job in job_paths]
-    if not jobs:
+    if not job_paths:
         raise ValueError("At least one MESA-Web job directory is required")
+    # Identical inlists mean the same run uploaded twice; keeping both would put
+    # copies of one star in train and test.
+    jobs, duplicate_jobs = deduplicate_mesa_jobs(job_paths)
 
     features, profile_targets, delta_targets, n_indices = [], [], [], []
     profile_numbers, model_numbers, job_indices = [], [], []
     source_jobs: list[str] = []
     snapshots_per_job: dict[str, int] = {}
+    excluded_age_per_job: dict[str, int] = {}
     for job_index, job in enumerate(jobs):
         snapshots = list_mesa_profiles(job)
         source_job = _portable_source_path(job)
         source_jobs.append(source_job)
-        snapshots_per_job[source_job] = len(snapshots)
+        used = excluded = 0
         for snapshot in snapshots:
             model = load_mesa_web_job(job, snapshot["profile_number"])
+            # Some MESA-Web tracks evolve far past the age of the universe
+            # (white-dwarf cooling at tens of Gyr). The pipeline rejects
+            # age > 14 Gyr, matching scripts/build_paper_report_data.py.
+            age_gyr = float(model.metadata.get("star_age", 0.0)) / 1e9
+            if not 0.0 <= age_gyr <= 14.0:
+                excluded += 1
+                continue
+            used += 1
             feature, target_profile, delta, raw_delta, n_global = build_model_tensors(model, n_points)
 
             features.append(feature)
@@ -81,6 +94,8 @@ def prepare_mesa_datasets(
             profile_numbers.append(snapshot["profile_number"])
             model_numbers.append(snapshot["model_number"])
             job_indices.append(job_index)
+        snapshots_per_job[source_job] = used
+        excluded_age_per_job[source_job] = excluded
 
     sample_count = len(features)
     if sample_count < min_samples:
@@ -95,8 +110,10 @@ def prepare_mesa_datasets(
         "source_jobs": source_jobs,
         "source_job": source_jobs[0] if len(source_jobs) == 1 else None,
         "track_count": len(jobs),
+        "excluded_duplicate_jobs": duplicate_jobs,
         "samples": sample_count,
         "snapshots_per_job": snapshots_per_job,
+        "excluded_age_over_14_gyr_per_job": excluded_age_per_job,
         "radial_points": n_points,
         "feature_count": 15,
         "target_schema": TARGET_SCHEMA,
@@ -154,9 +171,11 @@ def prepare_hdf5_grid_dataset(
     }
     with h5py.File(output, "w") as target:
         features = target.create_dataset("features", (0, n_points, 15), maxshape=(None, n_points, 15),
-                                         chunks=(1, n_points, 15), dtype="f4", compression="gzip")
+                                         chunks=(1, n_points, 15), dtype="f4", compression="gzip",
+                                         compression_opts=6)
         profiles = target.create_dataset("profiles", (0, n_points, 3), maxshape=(None, n_points, 3),
-                                         chunks=(1, n_points, 3), dtype="f4", compression="gzip")
+                                         chunks=(1, n_points, 3), dtype="f4", compression="gzip",
+                                         compression_opts=6)
         delta_n = target.create_dataset("delta_n", (0, 5), maxshape=(None, 5), chunks=(256, 5), dtype="f4")
         delta_raw = target.create_dataset("delta_n_raw", (0, 5), maxshape=(None, 5), chunks=(256, 5), dtype="f4")
         n_index = target.create_dataset("n_index", (0,), maxshape=(None,), chunks=(256,), dtype="f4")

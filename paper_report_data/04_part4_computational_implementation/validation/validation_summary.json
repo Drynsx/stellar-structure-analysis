@@ -1,15 +1,12 @@
 {
-  "profiles_processed": 8,
+  "profiles_processed": 75,
   "all_profiles_have_500_points": true,
   "all_radii_monotonic": true,
   "all_scalar_profiles_positive": true,
-  "hydrostatic_pass_count": 8,
-  "hydrostatic_fail_count": 0,
-  "external_multitrack_ready": false,
-  "external_multitrack_errors": [
-    "Need at least four tracks; found 1",
-    "Missing target mass coverage: 0.8, 2.0, 5.0"
-  ],
+  "hydrostatic_pass_count": 29,
+  "hydrostatic_fail_count": 46,
+  "external_multitrack_ready": true,
+  "external_multitrack_errors": [],
   "test_command": ".venv\\Scripts\\python.exe -m pytest -q",
-  "python_version": "3.13.18"
+  "python_version": "3.12.14"
 }

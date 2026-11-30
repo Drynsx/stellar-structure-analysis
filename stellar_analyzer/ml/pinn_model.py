@@ -208,14 +208,15 @@ def physics_residual_loss(radius, theta, n_index):
 @dataclass
 class TrainingConfig:
     epochs: int = 300
-    batch_size: int = 4
+    batch_size: int = 32
     learning_rate: float = 1e-3
     lambda_physics: float = 1e-2
-    patience: int = 30
+    patience: int = 20
+    weight_decay: float = 1e-4
+    num_heads: int = 1
     seed: int = 42
     device: str = "auto"
     output_path: str = "models/pinn_checkpoint.pt"
-    num_heads: int = 1  # Attention heads in RadialAttention; 1 reproduces the original model.
 
 
 def _split_dataset(dataset, seed: int):
@@ -263,9 +264,11 @@ def train_pinn(dataset, config: TrainingConfig | None = None, model: StellarPINN
     train_loader = DataLoader(train_set, batch_size=min(config.batch_size, len(train_set)), shuffle=True)
     val_loader = DataLoader(val_set, batch_size=len(val_set))
     test_loader = DataLoader(test_set, batch_size=len(test_set))
-    optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate)
-    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, patience=5, factor=0.5)
+    optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay)
+    scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=50, gamma=0.5)
     mse = nn.MSELoss()
+    use_amp = device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     best_loss, best_state, stale_epochs, history = float("inf"), None, 0, []
 
     for epoch in range(config.epochs):
@@ -275,15 +278,19 @@ def train_pinn(dataset, config: TrainingConfig | None = None, model: StellarPINN
             batch = {key: value.to(device) for key, value in batch.items()}
             features, radius = build_differentiable_features(batch["features"])
             optimizer.zero_grad(set_to_none=True)
-            prediction = model(features)
-            supervised = _supervised_loss(prediction, batch, mse)
-            physics = physics_residual_loss(radius, prediction["profiles"][..., 0], batch["n_index"])
-            loss = supervised + config.lambda_physics * physics
-            loss.backward()
-            optimizer.step()
+            with torch.amp.autocast("cuda", enabled=use_amp):
+                prediction = model(features)
+                supervised = _supervised_loss(prediction, batch, mse)
+                physics = physics_residual_loss(radius, prediction["profiles"][..., 0], batch["n_index"])
+                loss = supervised + config.lambda_physics * physics
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            scaler.step(optimizer)
+            scaler.update()
             train_losses.append(float(loss.detach().cpu()))
         validation = _evaluate(model, val_loader, device, mse)
-        scheduler.step(validation)
+        scheduler.step()
         history.append({"epoch": epoch + 1, "train_loss": float(np.mean(train_losses)), "validation_loss": validation})
         if validation < best_loss:
             best_loss = validation

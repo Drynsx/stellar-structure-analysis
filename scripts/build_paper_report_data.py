@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
 import csv
 import hashlib
 import json
@@ -20,7 +21,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from stellar_analyzer.core.data_loader import list_mesa_profiles, load_mesa_web_job
+from stellar_analyzer.core.data_loader import (
+    deduplicate_mesa_jobs, list_mesa_profiles, load_mesa_web_job, read_mesa_profile_header,
+)
+from stellar_analyzer.core.evolution_stage import classify_evolution_stage
 from stellar_analyzer.core.constants import G_CGS, K_B_CGS, M_P_CGS
 from stellar_analyzer.core.deviation_drivers import (
     ANOMALY_THRESHOLD,
@@ -31,14 +35,28 @@ from stellar_analyzer.core.deviation_drivers import (
     calculate_delta_n_rad,
 )
 from stellar_analyzer.core.pipeline import analyze_profile
-from stellar_analyzer.core.uncertainty import bootstrap_global_n, propagate_delta_n_rad_error
+from stellar_analyzer.core.uncertainty import (
+    bootstrap_global_n,
+    propagate_delta_n_conv_error,
+    propagate_delta_n_deg_error,
+    propagate_delta_n_mu_error,
+    propagate_delta_n_nuc_error,
+    propagate_delta_n_rad_error,
+    propagate_local_n_error,
+)
 from stellar_analyzer.core.validation import assess_multitrack_manifest, leave_one_track_out
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from plot_paper_report_data import generate_evidence_plots
 
 
 DEFAULT_JOB = PROJECT_ROOT / "data" / "raw" / "MESA-Web_Job_03242664908"
 DEFAULT_OUTPUT = PROJECT_ROOT / "paper_report_data"
 DEFAULT_BUNDLE_DIR = PROJECT_ROOT / "outputs" / "paper_report_data_bundle"
 BOOTSTRAP_CACHE = PROJECT_ROOT / "data" / "processed" / "bootstrap_summary.json"
+# Per-profile results are appended here as they finish so a crashed or
+# interrupted run resumes instead of recomputing every resample.
+BOOTSTRAP_PARTIAL = PROJECT_ROOT / "data" / "processed" / "bootstrap_partial.jsonl"
 PAPER_REFERENCE = Path(r"C:\Users\Lenovo\Documents\physics sheets\บท1-3 (fixed format ครั้ง 1).pdf")
 
 
@@ -92,6 +110,66 @@ def _diagnostic_reason(row: dict, convective_delta: float | None) -> str:
         f"The residual \\(\\delta_{{global}}={score:.3f}\\) remains below the "
         "screening threshold after subtracting the five physical deviation drivers."
     )
+
+
+def _coverage_sentence(source_rows: list[dict]) -> str:
+    assessment = assess_multitrack_manifest(source_rows)
+    track_count = len({row["track_id"] for row in source_rows})
+    masses = sorted({round(float(row["initial_mass_msun"]), 2) for row in source_rows})
+    covered = set(assessment.get("covered_target_masses_msun", []))
+    missing = [mass for mass in assessment.get("target_masses_msun", []) if mass not in covered]
+    sentence = (
+        f"The current repository evidence contains {len(source_rows)} imported MESA-Web snapshots from "
+        f"{track_count} evolutionary track{'s' if track_count != 1 else ''} "
+        f"(initial masses {masses[0]:g}-{masses[-1]:g} \\(M_\\odot\\)). "
+    )
+    if missing:
+        sentence += (
+            "Target masses of " + ", ".join(f"{mass:g}" for mass in missing)
+            + " \\(M_\\odot\\) are not yet covered and remain the next multitrack expansion targets until "
+            "their profile files are imported and recorded in the source manifest."
+        )
+    else:
+        sentence += "All target masses of the multitrack design are covered."
+    return sentence
+
+
+def _training_status() -> dict:
+    """Report the PINN training configuration and, if present, the trained checkpoint's real metrics."""
+
+    config_path = PROJECT_ROOT / "configs" / "pinn_training.json"
+    config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    status: dict = {"pinn_trained": False, "training_config": config}
+    dataset_path = PROJECT_ROOT / "data" / "processed" / "pinn_dataset.npz"
+    if dataset_path.exists():
+        with np.load(dataset_path, allow_pickle=False) as data:
+            meta = json.loads(str(data["metadata"])) if "metadata" in data.files else {}
+            status["dataset"] = {
+                "path": _display_path(dataset_path),
+                "samples": int(data["features"].shape[0]),
+                "track_count": meta.get("track_count"),
+                "snapshots_per_job": meta.get("snapshots_per_job"),
+                "excluded_age_over_14_gyr_per_job": meta.get("excluded_age_over_14_gyr_per_job"),
+            }
+    checkpoint_path = PROJECT_ROOT / str(config.get("output_path", "models/pinn_checkpoint.pt"))
+    if checkpoint_path.exists():
+        try:
+            import torch
+            checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+        except Exception as exc:  # torch missing or unreadable checkpoint: record, don't fabricate
+            status["checkpoint_error"] = f"{type(exc).__name__}: {exc}"
+        else:
+            history = checkpoint.get("history", [])
+            status.update({
+                "pinn_trained": True,
+                "checkpoint": _display_path(checkpoint_path),
+                "checkpoint_sha256": _sha256(checkpoint_path),
+                "checkpoint_training_config": checkpoint.get("training_config"),
+                "architecture": checkpoint.get("architecture"),
+                "metrics": checkpoint.get("metrics"),
+                "final_epoch": history[-1] if history else None,
+            })
+    return status
 
 
 def _write_anomaly_screening(
@@ -158,11 +236,8 @@ def _write_anomaly_screening(
         "noise threshold of the current five-driver model.\n\n"
         + "\n".join(table_lines)
         + "\n\n"
-        "The current repository evidence contains the imported MESA-Web snapshots listed above. "
-        "Additional 0.8, 2.0, and 5.0 \\(M_\\odot\\) tracks are treated as the next multitrack expansion "
-        "targets until their profile files are imported and recorded in the source manifest. This keeps "
-        "the results section consistent with the actual evidence package while preserving the planned "
-        "screening logic for a broader stellar array.\n\n"
+        + _coverage_sentence(source_rows)
+        + "\n\n"
         "This screening demonstrates the purpose of the anomaly score: to find the needle in the "
         "haystack. Most stars can be structurally unusual during early evolution or near the surface, "
         "but they are still normal when the five physical drivers explain the deviation. A true "
@@ -214,8 +289,36 @@ def _bootstrap_profile(task: tuple[str, int, int, int]) -> dict:
 def _bootstrap_evidence(snapshots: list[dict], resamples: int, seed: int) -> list[dict]:
     if resamples > 0:
         tasks = [(str(item["_job"]), int(item["profile_number"]), resamples, seed) for item in snapshots]
-        with ProcessPoolExecutor(max_workers=min(len(tasks), 8)) as executor:
-            rows = list(executor.map(_bootstrap_profile, tasks))
+        done: dict[tuple, dict] = {}
+        if BOOTSTRAP_PARTIAL.exists():
+            for line in BOOTSTRAP_PARTIAL.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    row = json.loads(line)
+                    done[(row["track_id"], row["profile"], row["requested_resamples"], row["_base_seed"])] = row
+
+        def key(task):
+            return (Path(task[0]).name, task[1], task[2], task[3])
+
+        for attempt in range(3):
+            pending = [task for task in tasks if key(task) not in done]
+            if not pending:
+                break
+            print(f"  bootstrap: {len(pending)} of {len(tasks)} profiles to run (attempt {attempt + 1})", flush=True)
+            try:
+                with ProcessPoolExecutor(max_workers=min(len(pending), 8)) as executor:
+                    futures = {executor.submit(_bootstrap_profile, task): task for task in pending}
+                    for future in as_completed(futures):
+                        row = {**future.result(), "_base_seed": futures[future][3]}
+                        done[key(futures[future])] = row
+                        BOOTSTRAP_PARTIAL.parent.mkdir(parents=True, exist_ok=True)
+                        with BOOTSTRAP_PARTIAL.open("a", encoding="utf-8") as handle:
+                            handle.write(json.dumps(row) + "\n")
+            except BrokenProcessPool as error:
+                print(f"  bootstrap worker died ({error}); retrying remaining profiles", flush=True)
+        missing = [task for task in tasks if key(task) not in done]
+        if missing:
+            raise RuntimeError(f"Bootstrap failed for {len(missing)} profiles after retries")
+        rows = [{k: v for k, v in done[key(task)].items() if k != "_base_seed"} for task in tasks]
         _write_json(BOOTSTRAP_CACHE, {
             "jobs": sorted({_display_path(Path(item["_job"])) for item in snapshots}), "results": rows,
         })
@@ -234,12 +337,23 @@ def build(
     bootstrap_resamples: int = 0,
     bootstrap_seed: int = 42,
     extra_jobs: list[Path] | None = None,
+    max_snapshots_per_job: int | None = None,
 ) -> None:
     _clean_output(output)
+    training_status = _training_status()
+    if training_status["pinn_trained"]:
+        split = (training_status.get("metrics") or {}).get("split_sizes", {})
+        pinn_note = (
+            "- The PINN checkpoint metrics in `machine_learning/training_readiness.json` are read from the\n"
+            f"  saved checkpoint (train/validation/test = {split.get('train')}/{split.get('validation')}/"
+            f"{split.get('test')} snapshots); nothing is re-derived or synthesized."
+        )
+    else:
+        pinn_note = "- The PINN is not trained; no synthetic training result is presented as evidence."
     (output / "README.md").write_text(
         """# Paper Report Data
 
-This directory is generated from the legacy MESA-Web job by:
+This directory is generated from the bundled MESA-Web tracks by:
 
 ```powershell
 .venv\\Scripts\\python.exe scripts\\build_paper_report_data.py
@@ -253,15 +367,56 @@ Important interpretation notes:
 
 - The validation summary reports the actual number of tracks and profiles. It
   never substitutes evolutionary tables or synthetic profiles for MESA radial data.
-- The PINN is not trained; no synthetic training result is presented as evidence.
+{pinn_note}
 - Hydrostatic failures are retained as findings rather than silently removed.
+- Snapshots older than 14 Gyr (white-dwarf cooling phases of low-mass tracks)
+  are excluded, matching the pipeline's age validation.
 - Radiation uncertainty uses a recorded 1% input-error assumption. Seeded
   bootstrap summaries record completion and successful-fit rates per profile.
-""",
+""".replace("{pinn_note}", pinn_note),
         encoding="utf-8",
     )
-    jobs = [job, *(extra_jobs or [])]
-    snapshots = [dict(snapshot, _job=str(source_job)) for source_job in jobs for snapshot in list_mesa_profiles(source_job)]
+    jobs, duplicate_jobs = deduplicate_mesa_jobs([job, *(extra_jobs or [])])
+    for dropped, kept in duplicate_jobs.items():
+        print(f"  skipped {dropped}: identical inlist to {kept} (duplicate run)")
+    initial_center_h1 = {}
+    for source_job in jobs:
+        first = min(list_mesa_profiles(source_job), key=lambda snap: snap["model_number"])
+        initial_center_h1[str(source_job)] = float(read_mesa_profile_header(first["path"])["center_h1"])
+
+    def _star_age_gyr(profile_path: str) -> float:
+        # header line 3 holds values for the column names on header line 2;
+        # star_age (years) is column index 4 (0-based). Cheap text peek,
+        # avoids loading the full radial-array profile just to check age.
+        with open(profile_path, "r", encoding="utf-8", errors="replace") as handle:
+            handle.readline()
+            handle.readline()
+            values = handle.readline().split()
+        return float(values[4]) / 1e9
+
+    def _select(job_snapshots: list[dict]) -> list[dict]:
+        job_snapshots = sorted(job_snapshots, key=lambda snap: snap["model_number"])
+        # Some MESA-Web tracks run evolution far past a physically observable
+        # star's current age (e.g. post-AGB/white-dwarf cooling snapshots at
+        # tens of Gyr). The pipeline models present-day observed stars and
+        # rejects age > 14 Gyr (universe age), so drop those snapshots here
+        # rather than let the bootstrap worker crash on them.
+        in_range = [snap for snap in job_snapshots if 0.0 <= _star_age_gyr(snap["path"]) <= 14.0]
+        dropped = len(job_snapshots) - len(in_range)
+        if dropped:
+            print(f"  dropped {dropped}/{len(job_snapshots)} snapshots with age outside [0, 14] Gyr")
+        job_snapshots = in_range
+        if max_snapshots_per_job is None or len(job_snapshots) <= max_snapshots_per_job:
+            return job_snapshots
+        # evenly-spaced subsample across the evolutionary sequence, always including endpoints
+        idx = np.linspace(0, len(job_snapshots) - 1, max_snapshots_per_job).round().astype(int)
+        return [job_snapshots[i] for i in sorted(set(idx.tolist()))]
+
+    snapshots = [
+        dict(snapshot, _job=str(source_job))
+        for source_job in jobs
+        for snapshot in _select(list_mesa_profiles(source_job))
+    ]
     if not snapshots:
         raise ValueError("No MESA profiles found in the requested jobs")
     bootstrap_rows = _bootstrap_evidence(snapshots, bootstrap_resamples, bootstrap_seed)
@@ -278,8 +433,11 @@ Important interpretation notes:
     contribution_rows: list[dict] = []
     residual_rows: list[dict] = []
     uncertainty_rows: list[dict] = []
+    driver_uncertainty_rows: list[dict] = []
+    local_n_uncertainty_rows: list[dict] = []
     internal_consistency_rows: list[dict] = []
     radial_driver_rows: list[dict] = []
+    job_index = {str(j): i for i, j in enumerate(jobs)}
 
     for snapshot in snapshots:
         source_job = Path(snapshot["_job"])
@@ -288,9 +446,14 @@ Important interpretation notes:
         result = analyze_profile(model)
         metadata = model.metadata
         profile = {key: np.asarray(value, dtype=float) for key, value in result["profile"].items()}
-        star_id = f"mesa_model_{int(snapshot['model_number']):04d}_profile_{profile_number:02d}"
+        # model_number/profile_number are per-track sequence numbers and can
+        # collide across different MESA-Web tracks, so the job index must be
+        # part of the id to keep star_id unique in multi-track builds.
+        track_idx = job_index[snapshot["_job"]]
+        star_id = f"mesa_model_j{track_idx:02d}_{int(snapshot['model_number']):04d}_profile_{profile_number:02d}"
 
         source_path = Path(snapshot["path"])
+        stage = classify_evolution_stage(metadata, initial_center_h1[snapshot["_job"]])
         source_rows.append(
             {
                 "star_id": star_id,
@@ -300,9 +463,10 @@ Important interpretation notes:
                 "profile_number": profile_number,
                 "model_number": int(snapshot["model_number"]),
                 "mass_msun": float(metadata["star_mass"]),
+                "initial_mass_msun": float(metadata["initial_mass"]),
                 "metallicity": float(metadata["initial_z"]),
                 "age_years": float(metadata["star_age"]),
-                "evolution_stage": "pre-main-sequence" if float(metadata["star_age"]) < 1e8 else "main-sequence",
+                "evolution_stage": stage,
                 "priority": int(snapshot["priority"]),
                 "source_file": _display_path(source_path),
                 "size_bytes": source_path.stat().st_size,
@@ -320,7 +484,7 @@ Important interpretation notes:
                 "luminosity_lsun": float(metadata["photosphere_l"]),
                 "age_years": float(metadata["star_age"]),
                 "initial_z": float(metadata["initial_z"]),
-                "evolution_stage": "pre-main-sequence" if float(metadata["star_age"]) < 1e8 else "main-sequence",
+                "evolution_stage": stage,
                 "n_points_raw": int(metadata["num_zones"]),
                 "n_points_processed": len(profile["radius"]),
             }
@@ -372,13 +536,13 @@ Important interpretation notes:
 
         factors = result["deviation_factors"]
         deviation_rows.append({"star_id": star_id, **factors})
-        denominator = sum(abs(float(value)) for value in factors.values())
+        contributions = result["contribution_percent"]
         contribution_rows.extend(
             {
                 "star_id": star_id,
                 "driver": name,
                 "delta_n": float(value),
-                "absolute_contribution_percent": 100.0 * abs(float(value)) / denominator if denominator else 0.0,
+                "absolute_contribution_percent": contributions[name],
             }
             for name, value in factors.items()
         )
@@ -472,6 +636,74 @@ Important interpretation notes:
             }
         )
 
+        mu_center = float(profile["mu"][center])
+        radius_fraction_safe = np.maximum(radius_fraction, np.nanmax(radius_fraction) * 1e-9)
+        dlnmu_dlnr_profile = np.gradient(
+            np.log(np.clip(profile["mu"], 1e-12, None)), np.log(radius_fraction_safe), edge_order=2
+        )
+        dlnmu_dlnr_center = float(dlnmu_dlnr_profile[center])
+        h_rho_center = float(h_rho[center])
+        mu_propagated = propagate_delta_n_mu_error(
+            dlnmu_dlnr_center, h_rho_center,
+            sigma_dlnmu_dlnr=0.01 * abs(dlnmu_dlnr_center), sigma_H_rho=0.01 * h_rho_center,
+        )
+
+        grad_center = float(profile["grad_rad"][center])
+        grad_ad_center = float(profile["grad_ad"][center])
+        tau_conv_center = float(tau_conv[center])
+        tau_dyn_center = float(tau_dyn[center])
+        conv_propagated = propagate_delta_n_conv_error(
+            grad_center, grad_ad_center, tau_conv_center, tau_dyn_center,
+            sigma_grad=0.01 * abs(grad_center), sigma_grad_ad=0.01 * abs(grad_ad_center),
+            sigma_tau_conv=0.01 * tau_conv_center, sigma_tau_dyn=0.01 * tau_dyn_center,
+        )
+
+        deg_propagated = propagate_delta_n_deg_error(
+            temperature, rho, 0.70,
+            sigma_T=0.01 * temperature, sigma_rho=0.01 * rho, sigma_X_fraction=0.01 * 0.70,
+        )
+
+        epsilon_profile = profile["epsilon"]
+        nuc_propagated = propagate_delta_n_nuc_error(
+            epsilon_profile, rho_profile, radius,
+            sigma_epsilon=0.01 * float(np.nanmax(np.abs(epsilon_profile))),
+            sigma_rho=0.01 * float(np.nanmedian(rho_profile)),
+            sigma_r=0.01 * float(np.nanmax(radius)),
+        )
+
+        driver_uncertainty_rows.append(
+            {
+                "star_id": star_id,
+                "assumed_relative_input_uncertainty": 0.01,
+                "delta_n_rad": propagated["delta_n_rad"],
+                "sigma_delta_n_rad": propagated["sigma_delta_n_rad"],
+                "delta_n_mu": mu_propagated["base"],
+                "sigma_delta_n_mu": mu_propagated["sigma"],
+                "delta_n_conv": conv_propagated["base"],
+                "sigma_delta_n_conv": conv_propagated["sigma"],
+                "delta_n_deg": deg_propagated["base"],
+                "sigma_delta_n_deg": deg_propagated["sigma"],
+                "delta_n_nuc": nuc_propagated["base"],
+                "sigma_delta_n_nuc": nuc_propagated["sigma"],
+            }
+        )
+
+        sample_idx = np.linspace(0, len(radius) - 1, min(50, len(radius))).astype(int)
+        sigma_local_n = propagate_local_n_error(
+            profile["pressure"][sample_idx], rho_profile[sample_idx], radius[sample_idx],
+            sigma_pressure=0.01 * profile["pressure"][sample_idx], sigma_rho=0.01 * rho_profile[sample_idx],
+        )
+        n_local_sampled = np.asarray(result["n_local"], dtype=float)[sample_idx]
+        local_n_uncertainty_rows.extend(
+            {
+                "star_id": star_id,
+                "radius_fraction": float(radius_fraction[i]),
+                "n_local": float(n_local_sampled[k]),
+                "sigma_n_local": float(sigma_local_n[k]),
+            }
+            for k, i in enumerate(sample_idx)
+        )
+
     part1 = output / "01_part1_polytropic_indices"
     part2 = output / "02_part2_physical_deviations"
     part3 = output / "03_part3_global_comparison"
@@ -486,13 +718,16 @@ Important interpretation notes:
     _write_csv(part2 / "radial_deviation_profiles.csv", radial_driver_rows)
     _write_csv(part2 / "deviation_summary.csv", deviation_rows)
     _write_csv(part2 / "radiation_error_propagation.csv", uncertainty_rows)
+    _write_csv(part2 / "driver_error_propagation.csv", driver_uncertainty_rows)
+    _write_csv(part1 / "local_n_error_propagation.csv", local_n_uncertainty_rows)
     _write_csv(part3 / "contribution_percentages.csv", contribution_rows)
     _write_csv(part3 / "global_residuals.csv", residual_rows)
     _write_anomaly_screening(part3, source_rows, residual_rows, deviation_rows)
     multitrack = assess_multitrack_manifest(source_rows)
     _write_json(
         part4 / "validation" / "multitrack_readiness.json",
-        {**multitrack, "folds": leave_one_track_out([row["track_id"] for row in source_rows])},
+        {**multitrack, "excluded_duplicate_tracks": duplicate_jobs,
+         "folds": leave_one_track_out([row["track_id"] for row in source_rows])},
     )
 
     _write_json(
@@ -510,16 +745,14 @@ Important interpretation notes:
     _write_json(
         part4 / "machine_learning" / "training_readiness.json",
         {
-            "pinn_trained": False,
-            "available_models": len(snapshots),
-            "available_stellar_tracks": len(jobs),
+            **training_status,
+            "evidence_package_models": len(snapshots),
+            "evidence_package_tracks": len(jobs),
             "paper_target_models": 50000,
             "architecture_implemented": True,
             "split_required": {"training_percent": 70, "validation_percent": 15, "test_percent": 15},
-            "training_dataset": "data/processed/pinn_dataset.npz",
+            "split_method": "random per-snapshot permutation (seeded); snapshots of one track can appear in several splits",
             "training_command": ".venv\\Scripts\\python.exe -m stellar_analyzer train-pinn --config configs\\pinn_training.json",
-            "training_required": {"epochs": 300, "batch_size": 4, "learning_rate": 0.001, "patience": 30},
-            "blocking_reason": "One solar-mass MESA track is not sufficient for a generalizable PINN.",
         },
     )
     _write_json(
@@ -527,9 +760,12 @@ Important interpretation notes:
         {
             "interface": "command-line",
             "implementation": "stellar_analyzer.cli",
-            "local_array_formats": ["CSV evidence package", "compressed NPZ training tensors", "PyTorch checkpoint"],
-            "input_formats": ["MESA text profiles", "delimited text", "HDF5"],
+            "local_array_formats": ["CSV evidence package", "compressed NPZ training tensors",
+                                    "gzip level-6 chunked HDF5 profile grid", "PyTorch checkpoint"],
+            "input_formats": ["MESA text profiles", "delimited text", "HDF5", "FITS", "VOTable"],
+            "database_module": "stellar_analyzer.db (PostgreSQL schema: stellar_analyzer/db/schema.py)",
             "database_required": False,
+            "database_note": "Optional; requires psycopg2 (pip install -e \".[db]\") and a reachable PostgreSQL server.",
         },
     )
     _write_json(
@@ -561,11 +797,16 @@ Important interpretation notes:
         },
     )
 
+    generate_evidence_plots(
+        part1, part2, part3, local_n_uncertainty_rows, driver_uncertainty_rows, contribution_rows,
+        internal_consistency_rows, deviation_rows, residual_rows,
+    )
+
     traceability = [
         {"chapter_part": "Part 1", "paper_pages": "18-20", "method": "Lane-Emden RK4 and global n, K, alpha fitting", "evidence": "01_part1_polytropic_indices/global_fits.csv"},
         {"chapter_part": "Part 1", "paper_pages": "20-21", "method": "Local index with smoothing and center extrapolation", "evidence": "01_part1_polytropic_indices/local_indices.csv"},
         {"chapter_part": "Part 1", "paper_pages": "21-22", "method": "Core, radiative, and convective piecewise fitting", "evidence": "01_part1_polytropic_indices/piecewise_fits.csv"},
-        {"chapter_part": "Part 1", "paper_pages": "22-23", "method": "Bootstrap and propagated uncertainty", "evidence": "01_part1_polytropic_indices/bootstrap_protocol.json; 02_part2_physical_deviations/radiation_error_propagation.csv"},
+        {"chapter_part": "Part 1", "paper_pages": "22-23", "method": "Bootstrap and propagated uncertainty", "evidence": "01_part1_polytropic_indices/bootstrap_protocol.json; 02_part2_physical_deviations/radiation_error_propagation.csv; 02_part2_physical_deviations/driver_error_propagation.csv; 01_part1_polytropic_indices/local_n_error_propagation.csv"},
         {"chapter_part": "Part 1", "paper_pages": "23-24", "method": "Internal consistency and chi-square comparison", "evidence": "01_part1_polytropic_indices/internal_consistency.csv"},
         {"chapter_part": "Part 2", "paper_pages": "24-27", "method": "Radiation-pressure deviation", "evidence": "02_part2_physical_deviations/radial_deviation_profiles.csv"},
         {"chapter_part": "Part 2", "paper_pages": "27-29", "method": "Composition-gradient deviation", "evidence": "02_part2_physical_deviations/radial_deviation_profiles.csv"},
@@ -628,8 +869,10 @@ def main() -> None:
         help="also copy the evidence package into outputs/paper_report_data_bundle/ and zip it",
     )
     parser.add_argument("--bundle-dir", type=Path, default=DEFAULT_BUNDLE_DIR)
+    parser.add_argument("--max-snapshots-per-job", type=int, default=None,
+                         help="evenly-spaced subsample cap per MESA-Web track (default: use all)")
     args = parser.parse_args()
-    build(args.job, args.output, args.bootstrap, args.seed, args.extra_job)
+    build(args.job, args.output, args.bootstrap, args.seed, args.extra_job, args.max_snapshots_per_job)
     print(args.output.resolve())
     if args.bundle:
         archive_path = package_bundle(args.output, args.bundle_dir)

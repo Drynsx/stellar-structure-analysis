@@ -81,6 +81,13 @@ def test_young_mesa_profile_has_reasonable_residual_and_hydrostatic_check():
     assert max(result["piecewise_fit"]["continuity_errors"].values()) < 1e-6
 
 
+def test_local_global_consistency_is_finite_and_near_zero_for_synthetic_star():
+    result = analyze_star({"name": "Sun", "mass": 1.0, "teff": 5778.0, "metallicity": 0.0, "age": 4.6})
+    consistency = result["local_global_consistency"]
+    assert np.isfinite(consistency["delta_local_global"])
+    assert abs(consistency["delta_local_global"]) < 1.0
+
+
 def test_global_fit_recovers_physical_polytrope_parameters():
     n_true = 1.5
     rho_c_true = 120.0

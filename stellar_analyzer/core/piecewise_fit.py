@@ -126,7 +126,11 @@ def fit_piecewise(
     )
     x_fit = np.asarray(result.x)
     constraint_error = float(np.max(np.abs(continuity(x_fit))))
-    if not result.success or constraint_error > 1e-8:
+    # SLSQP status 9 = iteration limit. With ftol=1e-12 some late-evolution
+    # profiles stop there while the continuity constraint is already met; keep
+    # that fit but report success=False so callers can flag it.
+    iteration_limit_only = getattr(result, "status", None) == 9 and np.all(np.isfinite(x_fit))
+    if (not result.success and not iteration_limit_only) or constraint_error > 1e-8:
         raise RuntimeError(f"Piecewise constrained fit failed: {result.message}; continuity error={constraint_error:.3e}")
 
     gammas = x_fit[:3]

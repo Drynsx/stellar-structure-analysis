@@ -2,7 +2,7 @@ chapter_part,paper_pages,method,evidence
 Part 1,18-20,"Lane-Emden RK4 and global n, K, alpha fitting",01_part1_polytropic_indices/global_fits.csv
 Part 1,20-21,Local index with smoothing and center extrapolation,01_part1_polytropic_indices/local_indices.csv
 Part 1,21-22,"Core, radiative, and convective piecewise fitting",01_part1_polytropic_indices/piecewise_fits.csv
-Part 1,22-23,Bootstrap and propagated uncertainty,01_part1_polytropic_indices/bootstrap_protocol.json; 02_part2_physical_deviations/radiation_error_propagation.csv
+Part 1,22-23,Bootstrap and propagated uncertainty,01_part1_polytropic_indices/bootstrap_protocol.json; 02_part2_physical_deviations/radiation_error_propagation.csv; 02_part2_physical_deviations/driver_error_propagation.csv; 01_part1_polytropic_indices/local_n_error_propagation.csv
 Part 1,23-24,Internal consistency and chi-square comparison,01_part1_polytropic_indices/internal_consistency.csv
 Part 2,24-27,Radiation-pressure deviation,02_part2_physical_deviations/radial_deviation_profiles.csv
 Part 2,27-29,Composition-gradient deviation,02_part2_physical_deviations/radial_deviation_profiles.csv

@@ -15,3 +15,11 @@ data/raw/mist_grid/*.tar.gz
 data/processed/pinn_grid.h5
 outputs/paper_report_data_bundle/
 outputs/paper_report_data_bundle.zip
+data/processed/bootstrap_partial.jsonl
+
+# Raw MESA-Web jobs are kept on disk, not in git (several GB). Only the small
+# 1.0 Msun reference job is versioned; see data/raw/mesa_web_jobs_manifest.csv.
+data/raw/MESA-Web_Job_*/
+!data/raw/MESA-Web_Job_03242664908/
+mesa_data/
+.pytest-tmp*/

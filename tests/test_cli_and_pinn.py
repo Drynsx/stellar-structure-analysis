@@ -9,7 +9,15 @@ import torch
 
 from stellar_analyzer.cli import build_parser, main
 from stellar_analyzer.core.local_fit import calculate_local_n_with_diagnostics
-from stellar_analyzer.core.uncertainty import bootstrap_global_n, propagate_delta_n_rad_error
+from stellar_analyzer.core.uncertainty import (
+    bootstrap_global_n,
+    propagate_delta_n_conv_error,
+    propagate_delta_n_deg_error,
+    propagate_delta_n_mu_error,
+    propagate_delta_n_nuc_error,
+    propagate_delta_n_rad_error,
+    propagate_local_n_error,
+)
 from stellar_analyzer.visualization import create_figure
 from stellar_analyzer.ml.pinn_model import (
     Hdf5StellarDataset, RadialAttention, StellarPINN, TrainingConfig,
@@ -45,6 +53,42 @@ def test_bootstrap_is_deterministic_and_reports_validity():
 def test_radiation_analytical_derivatives_match_finite_difference():
     result = propagate_delta_n_rad_error(0.8, 1.0e7, 100.0, 0.01, 1.0e4, 1.0)
     assert result["derivative_max_relative_error"] < 1e-6
+
+
+def test_mu_error_propagation_reports_nonnegative_sigma():
+    result = propagate_delta_n_mu_error(0.5, 0.1, 0.01, 0.001)
+    assert result["sigma"] >= 0.0
+    assert np.isfinite(result["base"])
+
+
+def test_conv_error_propagation_reports_nonnegative_sigma():
+    result = propagate_delta_n_conv_error(0.6, 0.4, 1.0e5, 1.0e4, 0.01, 0.01, 1.0e2, 1.0e2)
+    assert result["sigma"] >= 0.0
+    assert np.isfinite(result["base"])
+
+
+def test_deg_error_propagation_reports_nonnegative_sigma():
+    result = propagate_delta_n_deg_error(1.0e7, 100.0, 0.7, 1.0e4, 1.0, 0.01)
+    assert result["sigma"] >= 0.0
+    assert np.isfinite(result["base"])
+
+
+def test_nuc_error_propagation_reports_nonnegative_sigma():
+    radius = np.linspace(1.0e8, 1.0e10, 20)
+    epsilon = np.exp(-radius / radius.max())
+    rho = 100.0 * np.clip(1.0 - (radius / radius.max()) ** 2, 1e-5, None)
+    result = propagate_delta_n_nuc_error(epsilon, rho, radius, 0.01, 1.0, 1.0e6)
+    assert result["sigma"] >= 0.0
+    assert np.isfinite(result["base"])
+
+
+def test_local_n_error_propagation_returns_matching_shape():
+    radius = np.linspace(1.0e8, 2.0e10, 24)
+    rho = 100.0 * np.clip(1.0 - (radius / radius.max()) ** 2, 1e-5, None) ** 1.5
+    pressure = rho * 1.0e14
+    sigma_n = propagate_local_n_error(pressure, rho, radius, pressure * 0.01, rho * 0.01)
+    assert sigma_n.shape == radius.shape
+    assert np.all(sigma_n >= 0.0)
 
 
 def test_local_n_reports_full_fallback_instead_of_silent_flat_curve():
@@ -310,9 +354,12 @@ def test_pinn_checkpoint_round_trips_num_heads(tmp_path):
 def test_prepared_dataset_has_expected_schema():
     path = ROOT / "data" / "processed" / "pinn_dataset.npz"
     metadata = inspect_dataset(path)
-    assert metadata["features_shape"] == [8, 500, 15]
-    assert metadata["profiles_shape"] == [8, 500, 3]
-    assert metadata["delta_shape"] == [8, 5]
+    samples = metadata["samples"]
+    assert samples >= 8
+    assert samples == sum(metadata.get("snapshots_per_job", {}).values() or [samples])
+    assert metadata["features_shape"] == [samples, 500, 15]
+    assert metadata["profiles_shape"] == [samples, 500, 3]
+    assert metadata["delta_shape"] == [samples, 5]
     with np.load(path, allow_pickle=False) as data:
         assert np.isfinite(data["features"]).all()
         assert np.isfinite(data["profiles"]).all()
@@ -321,12 +368,23 @@ def test_prepared_dataset_has_expected_schema():
 
 
 def test_multi_job_mesa_dataset_records_track_metadata(tmp_path):
+    import shutil
+
     job = ROOT / "data" / "raw" / "MESA-Web_Job_03242664908"
+    # A copy with a different inlist counts as a second track; the same job twice is a duplicate.
+    second = tmp_path / "second_job"
+    shutil.copytree(job, second, ignore=shutil.ignore_patterns("*.mp4", "*history*"))
+    (second / "inlist").write_bytes((job / "inlist").read_bytes() + b"\n! test copy\n")
     output = tmp_path / "multi_job_dataset.npz"
-    result = prepare_mesa_datasets([job, job], output, n_points=64, min_samples=16)
+    result = prepare_mesa_datasets([job, second], output, n_points=64, min_samples=16)
     metadata = inspect_dataset(output)
     assert result["samples"] == metadata["samples"] == 16
     assert metadata["track_count"] == 2
+    assert metadata["excluded_duplicate_jobs"] == {}
+
+    duplicate = prepare_mesa_datasets([job, job], tmp_path / "dup.npz", n_points=64, min_samples=8)
+    assert duplicate["track_count"] == 1
+    assert duplicate["excluded_duplicate_jobs"] == {job.name: job.name}
     assert metadata["features_shape"] == [16, 64, 15]
     with np.load(output, allow_pickle=False) as data:
         assert set(data["job_index"].tolist()) == {0, 1}

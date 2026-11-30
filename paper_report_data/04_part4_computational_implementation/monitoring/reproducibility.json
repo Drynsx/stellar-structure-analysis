@@ -1,9 +1,18 @@
 {
   "builder": "scripts/build_paper_report_data.py",
   "source_jobs": [
-    "data/raw/MESA-Web_Job_03242664908"
+    "data/raw/MESA-Web_Job_03242664908",
+    "data/raw/MESA-Web_Job_07072672332",
+    "data/raw/MESA-Web_Job_07232672690",
+    "data/raw/MESA-Web_Job_08042672988",
+    "data/raw/MESA-Web_Job_08042672990",
+    "data/raw/MESA-Web_Job_08042672992",
+    "data/raw/MESA-Web_Job_08042672994",
+    "data/raw/MESA-Web_Job_08042672996",
+    "data/raw/MESA-Web_Job_08042672998",
+    "data/raw/MESA-Web_Job_08042673000"
   ],
   "deterministic_steps": "Steps 1-5 and 8-10",
   "stochastic_step": "Step 7 bootstrap; random seed must be recorded when run",
-  "generated_file_count": 29
+  "generated_file_count": 98
 }

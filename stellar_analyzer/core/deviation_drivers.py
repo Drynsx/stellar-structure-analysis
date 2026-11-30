@@ -101,6 +101,39 @@ def _weighted_mean(value: np.ndarray | float, weights: np.ndarray | None = None)
     return float(np.nansum(arr * w) / max(np.nansum(w), 1e-99))
 
 
+def compute_relative_contributions(factors: dict[str, float]) -> dict[str, float]:
+    """Percent contribution of each deviation driver to the total absolute deviation."""
+
+    denominator = sum(abs(float(value)) for value in factors.values())
+    return {
+        name: 100.0 * abs(float(value)) / denominator if denominator else 0.0
+        for name, value in factors.items()
+    }
+
+
+def compute_local_global_consistency(
+    n_local: np.ndarray,
+    radius_fraction: np.ndarray,
+    n_global: float,
+) -> dict[str, float]:
+    """Mass/radius-weighted average of n_local vs. the global fit (Section 1.5a)."""
+
+    n_local_arr = np.asarray(n_local, dtype=float)
+    rfrac = np.asarray(radius_fraction, dtype=float)
+    finite = np.isfinite(n_local_arr) & np.isfinite(rfrac)
+    span = float(rfrac[finite][-1] - rfrac[finite][0]) if finite.sum() >= 2 else 0.0
+    if finite.sum() < 2 or span <= 0.0:
+        n_local_avg = float("nan")
+    else:
+        n_local_avg = _integrate_trapezoid(n_local_arr[finite], rfrac[finite]) / span
+    delta_local_global = float(n_global - n_local_avg) if np.isfinite(n_local_avg) else float("nan")
+    return {
+        "n_local_avg": n_local_avg,
+        "n_global": float(n_global),
+        "delta_local_global": delta_local_global,
+    }
+
+
 def calculate_global_residual(
     n_global_observed: float,
     n_base: float,

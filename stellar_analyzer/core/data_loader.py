@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -247,6 +248,52 @@ def _read_hdf5(path: Path) -> StellarModel:
     return next(iter_hdf5_profiles(path, limit=1))
 
 
+FITS_SUFFIXES = {".fits", ".fit", ".fts"}
+VOTABLE_SUFFIXES = {".vot", ".votable", ".xml"}
+
+
+def _read_astropy_table(path: Path, table_format: str) -> StellarModel:
+    """Read a FITS binary/ASCII table or VOTable via astropy (imported lazily).
+
+    Column units are recorded, not converted: ``metadata["column_units"]`` maps
+    each normalised source column name to its unit string and
+    ``metadata["units"]`` maps each canonical array name to the unit of the
+    column it came from. Masked entries become NaN.
+    """
+
+    try:
+        from astropy.table import Table
+    except ImportError as exc:
+        raise ImportError(
+            "astropy>=6.0 is required to read FITS/VOTable stellar models (pip install astropy)"
+        ) from exc
+
+    table = Table.read(str(path), format=table_format)
+    raw: dict[str, np.ndarray] = {}
+    column_units: dict[str, str] = {}
+    for name in table.colnames:
+        column = table[name]
+        if getattr(column, "ndim", 1) != 1 or column.dtype.kind not in "fiub":
+            continue
+        raw[name] = np.ma.filled(np.ma.asarray(column).astype(float), np.nan)
+        key = _normalize_name(name)
+        column_units[key] = str(column.unit) if getattr(column, "unit", None) is not None else ""
+
+    arrays = _canonicalize_mapping(raw)
+    units: dict[str, str] = {}
+    for canonical, aliases in CANONICAL_COLUMNS.items():
+        for alias in aliases:
+            if _normalize_name(alias) in column_units and canonical in arrays:
+                units[canonical] = column_units[_normalize_name(alias)]
+                break
+    if not {"radius", "rho", "pressure"}.issubset(arrays):
+        raise ValueError(f"No radial profile found in {path}; radius, density and pressure columns are required")
+    metadata = {"format": table_format, "column_units": column_units, "units": units}
+    metadata.update({_normalize_name(key): value for key, value in table.meta.items()
+                     if isinstance(value, (str, int, float, bool))})
+    return StellarModel(arrays=arrays, metadata=metadata, source_path=str(path))
+
+
 def load_stellar_model(file_path: str | Path) -> StellarModel:
     """Read a stellar structure profile from HDF5 or an ASCII-like table.
 
@@ -262,6 +309,10 @@ def load_stellar_model(file_path: str | Path) -> StellarModel:
     suffix = path.suffix.lower()
     if suffix in {".h5", ".hdf5", ".hdf"}:
         return _read_hdf5(path)
+    if suffix in FITS_SUFFIXES:
+        return _read_astropy_table(path, "fits")
+    if suffix in VOTABLE_SUFFIXES:
+        return _read_astropy_table(path, "votable")
     if suffix == ".data":
         try:
             return _read_mesa_profile(path)
@@ -394,6 +445,56 @@ def read_votable_benchmark_catalog(path: str | Path) -> pd.DataFrame:
     if frame.empty:
         raise ValueError(f"No rows found in VOTable benchmark catalog: {path}")
     return frame
+
+
+def mesa_job_fingerprint(job_path: str | Path) -> str | None:
+    """SHA-256 of a MESA-Web job's ``inlist``, or ``None`` if it has none.
+
+    Two jobs with byte-identical inlists are the same physical run (same
+    initial mass, metallicity and controls), even if MESA-Web output differs
+    slightly between submissions.
+    """
+
+    inlist = Path(job_path) / "inlist"
+    return hashlib.sha256(inlist.read_bytes()).hexdigest() if inlist.is_file() else None
+
+
+def deduplicate_mesa_jobs(job_paths) -> tuple[list[Path], dict[str, str]]:
+    """Drop jobs whose inlist duplicates an earlier job's.
+
+    Returns the kept jobs in their original order and a mapping
+    ``{dropped job name: kept job name}``. Jobs without an inlist are kept.
+    """
+
+    kept: list[Path] = []
+    seen: dict[str, Path] = {}
+    dropped: dict[str, str] = {}
+    for job in map(Path, job_paths):
+        fingerprint = mesa_job_fingerprint(job)
+        if fingerprint is not None and fingerprint in seen:
+            dropped[job.name] = seen[fingerprint].name
+            continue
+        if fingerprint is not None:
+            seen[fingerprint] = job
+        kept.append(job)
+    return kept, dropped
+
+
+def read_mesa_profile_header(profile_path: str | Path) -> dict[str, Any]:
+    """Read only the scalar header (lines 2-3) of a MESA profile file."""
+
+    with open(profile_path, "r", encoding="utf-8", errors="replace") as handle:
+        handle.readline()
+        names = handle.readline().split()
+        values = handle.readline().split()
+    header: dict[str, Any] = {}
+    for name, value in zip(names, values):
+        key = _normalize_name(name)
+        try:
+            header[key] = float(value)
+        except ValueError:
+            header[key] = value.strip('"')
+    return header
 
 
 def load_mesa_web_job(job_path: str | Path, profile_number: int | None = None) -> StellarModel:

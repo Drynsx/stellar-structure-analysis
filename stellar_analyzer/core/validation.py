@@ -41,7 +41,9 @@ def assess_multitrack_manifest(rows: list[dict]) -> dict:
         return {"ready": False, "errors": [f"Missing manifest fields: {', '.join(missing_fields)}"]}
 
     counts = Counter(str(row["track_id"]) for row in rows)
-    masses = [float(row["mass_msun"]) for row in rows]
+    # Coverage is judged on each track's initial (ZAMS) mass when recorded;
+    # mass_msun is the snapshot's current mass, which drops after mass loss.
+    masses = [float(row.get("initial_mass_msun", row["mass_msun"])) for row in rows]
     covered = [target for target in TARGET_MASSES if any(abs(value - target) <= max(0.1, 0.1 * target) for value in masses)]
     errors = []
     if len(counts) < 4:

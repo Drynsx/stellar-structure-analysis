@@ -4,12 +4,17 @@
   "local_array_formats": [
     "CSV evidence package",
     "compressed NPZ training tensors",
+    "gzip level-6 chunked HDF5 profile grid",
     "PyTorch checkpoint"
   ],
   "input_formats": [
     "MESA text profiles",
     "delimited text",
-    "HDF5"
+    "HDF5",
+    "FITS",
+    "VOTable"
   ],
-  "database_required": false
+  "database_module": "stellar_analyzer.storage (PostgreSQL schema: stellar_analyzer/storage/schema.sql)",
+  "database_required": false,
+  "database_note": "Optional; requires psycopg>=3.1 or psycopg2 and a reachable PostgreSQL server."
 }

@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+from typing import Callable
+
 import numpy as np
 
-from stellar_analyzer.core.deviation_drivers import calculate_delta_n_rad
+from stellar_analyzer.core.deviation_drivers import (
+    calculate_delta_n_conv,
+    calculate_delta_n_deg,
+    calculate_delta_n_nuc,
+    calculate_delta_n_rad,
+)
 from stellar_analyzer.core.global_fit import fit_global_polytrope
+from stellar_analyzer.core.local_fit import calculate_local_n_with_diagnostics
 
 
 def bootstrap_global_n(
@@ -114,3 +122,209 @@ def propagate_delta_n_rad_error(
             abs(d_rho - finite_rho) / max(abs(d_rho), 1e-30),
         )),
     }
+
+
+def propagate_error_finite_difference(
+    fn: Callable[..., float],
+    nominal_kwargs: dict[str, float],
+    sigma_kwargs: dict[str, float],
+    step_floors: dict[str, float] | None = None,
+) -> dict[str, float]:
+    """Propagate scalar-input errors through ``fn`` via central finite differences.
+
+    ``fn`` must accept the keys of ``nominal_kwargs`` as keyword arguments and
+    return a scalar. Reusable across any of the five deviation drivers.
+    """
+
+    floors = step_floors or {}
+    base = float(fn(**nominal_kwargs))
+    partials: dict[str, float] = {}
+    for key, value in nominal_kwargs.items():
+        step = max(abs(value) * 1e-5, floors.get(key, 1e-8))
+        plus = dict(nominal_kwargs)
+        minus = dict(nominal_kwargs)
+        plus[key] = value + step
+        minus[key] = value - step
+        partials[key] = (float(fn(**plus)) - float(fn(**minus))) / (2.0 * step)
+
+    variance = sum(
+        (partials[key] * sigma_kwargs.get(key, 0.0)) ** 2 for key in nominal_kwargs
+    )
+    result: dict[str, float] = {"base": base, "sigma": float(np.sqrt(variance))}
+    for key, partial in partials.items():
+        result[f"finite_difference_partial_{key}"] = float(partial)
+    return result
+
+
+def propagate_delta_n_mu_error(
+    dlnmu_dlnr: float,
+    H_rho: float,
+    sigma_dlnmu_dlnr: float,
+    sigma_H_rho: float,
+) -> dict[str, float]:
+    """Propagate mean-molecular-weight-gradient driver error via finite differences.
+
+    Operates on the already-differentiated ``d ln(mu)/d ln(r)`` and pressure
+    scale height, matching ``calculate_delta_n_mu``'s formula
+    ``0.8 * |dlnmu_dlnr| * H_rho`` directly rather than perturbing the raw
+    arrays (the driver's own gradient is not meaningfully perturbed pointwise).
+    """
+
+    def fn(dlnmu_dlnr: float, H_rho: float) -> float:
+        return 0.8 * abs(dlnmu_dlnr) * H_rho
+
+    return propagate_error_finite_difference(
+        fn,
+        {"dlnmu_dlnr": dlnmu_dlnr, "H_rho": H_rho},
+        {"dlnmu_dlnr": sigma_dlnmu_dlnr, "H_rho": sigma_H_rho},
+        step_floors={"dlnmu_dlnr": 1e-8, "H_rho": 1e-6},
+    )
+
+
+def propagate_delta_n_conv_error(
+    grad: float,
+    grad_ad: float,
+    tau_conv: float,
+    tau_dyn: float,
+    sigma_grad: float,
+    sigma_grad_ad: float,
+    sigma_tau_conv: float,
+    sigma_tau_dyn: float,
+) -> dict[str, float]:
+    """Propagate convection driver error via finite differences."""
+
+    def fn(grad: float, grad_ad: float, tau_conv: float, tau_dyn: float) -> float:
+        return float(calculate_delta_n_conv(grad, grad_ad, tau_conv, tau_dyn))
+
+    return propagate_error_finite_difference(
+        fn,
+        {"grad": grad, "grad_ad": grad_ad, "tau_conv": tau_conv, "tau_dyn": tau_dyn},
+        {
+            "grad": sigma_grad,
+            "grad_ad": sigma_grad_ad,
+            "tau_conv": sigma_tau_conv,
+            "tau_dyn": sigma_tau_dyn,
+        },
+        step_floors={"grad": 1e-8, "grad_ad": 1e-8, "tau_conv": 1e-6, "tau_dyn": 1e-6},
+    )
+
+
+def propagate_delta_n_deg_error(
+    T: float,
+    rho: float,
+    X_fraction: float,
+    sigma_T: float,
+    sigma_rho: float,
+    sigma_X_fraction: float,
+) -> dict[str, float]:
+    """Propagate degeneracy driver error via finite differences."""
+
+    def fn(T: float, rho: float, X_fraction: float) -> float:
+        return float(calculate_delta_n_deg(T, rho, X_fraction))
+
+    return propagate_error_finite_difference(
+        fn,
+        {"T": T, "rho": rho, "X_fraction": X_fraction},
+        {"T": sigma_T, "rho": sigma_rho, "X_fraction": sigma_X_fraction},
+        step_floors={"T": 1e-2, "rho": 1e-12, "X_fraction": 1e-8},
+    )
+
+
+def propagate_delta_n_nuc_error(
+    epsilon_array: np.ndarray,
+    rho_array: np.ndarray,
+    r_array: np.ndarray,
+    sigma_epsilon: float,
+    sigma_rho: float,
+    sigma_r: float,
+) -> dict[str, float]:
+    """Propagate nuclear-concentration driver error by perturbing each input array."""
+
+    epsilon = np.asarray(epsilon_array, dtype=float)
+    rho = np.asarray(rho_array, dtype=float)
+    radius = np.asarray(r_array, dtype=float)
+    base = float(calculate_delta_n_nuc(epsilon, rho, radius))
+
+    def relative_step(arr: np.ndarray, floor: float) -> float:
+        scale = float(np.nanmax(np.abs(arr))) if arr.size else 0.0
+        return max(scale * 1e-5, floor)
+
+    steps = {
+        "epsilon": relative_step(epsilon, 1e-30),
+        "rho": relative_step(rho, 1e-12),
+        "r": relative_step(radius, 1e-6),
+    }
+    finite_epsilon = (
+        calculate_delta_n_nuc(epsilon + steps["epsilon"], rho, radius)
+        - calculate_delta_n_nuc(epsilon - steps["epsilon"], rho, radius)
+    ) / (2.0 * steps["epsilon"])
+    finite_rho = (
+        calculate_delta_n_nuc(epsilon, rho + steps["rho"], radius)
+        - calculate_delta_n_nuc(epsilon, rho - steps["rho"], radius)
+    ) / (2.0 * steps["rho"])
+    finite_r = (
+        calculate_delta_n_nuc(epsilon, rho, radius + steps["r"])
+        - calculate_delta_n_nuc(epsilon, rho, radius - steps["r"])
+    ) / (2.0 * steps["r"])
+
+    variance = (
+        (finite_epsilon * sigma_epsilon) ** 2
+        + (finite_rho * sigma_rho) ** 2
+        + (finite_r * sigma_r) ** 2
+    )
+    return {
+        "base": base,
+        "sigma": float(np.sqrt(variance)),
+        "finite_difference_partial_epsilon": float(finite_epsilon),
+        "finite_difference_partial_rho": float(finite_rho),
+        "finite_difference_partial_r": float(finite_r),
+    }
+
+
+def propagate_local_n_error(
+    pressure: np.ndarray,
+    rho: np.ndarray,
+    radius: np.ndarray,
+    sigma_pressure: np.ndarray,
+    sigma_rho: np.ndarray,
+) -> np.ndarray:
+    """Propagate pressure/density errors to local n(r) via pointwise finite differences.
+
+    Perturbs the full pressure (then density) array by a relative step at
+    each radial index in turn, refits ``n(r)``, and combines the two
+    per-point partials in quadrature. Returns a sigma array matching the
+    shape of ``n_local``.
+    """
+
+    pressure = np.asarray(pressure, dtype=float)
+    rho = np.asarray(rho, dtype=float)
+    radius = np.asarray(radius, dtype=float)
+    sigma_pressure = np.broadcast_to(np.asarray(sigma_pressure, dtype=float), pressure.shape)
+    sigma_rho = np.broadcast_to(np.asarray(sigma_rho, dtype=float), rho.shape)
+
+    n_local_base, _ = calculate_local_n_with_diagnostics(pressure, rho, radius)
+    sigma_n = np.zeros_like(n_local_base)
+
+    for i in range(len(radius)):
+        step_p = max(abs(pressure[i]) * 1e-4, 1e-6)
+        step_rho = max(abs(rho[i]) * 1e-4, 1e-6)
+
+        p_plus, p_minus = pressure.copy(), pressure.copy()
+        p_plus[i] += step_p
+        p_minus[i] -= step_p
+        n_p_plus, _ = calculate_local_n_with_diagnostics(p_plus, rho, radius)
+        n_p_minus, _ = calculate_local_n_with_diagnostics(p_minus, rho, radius)
+        partial_p = (n_p_plus[i] - n_p_minus[i]) / (2.0 * step_p)
+
+        rho_plus, rho_minus = rho.copy(), rho.copy()
+        rho_plus[i] += step_rho
+        rho_minus[i] -= step_rho
+        n_rho_plus, _ = calculate_local_n_with_diagnostics(pressure, rho_plus, radius)
+        n_rho_minus, _ = calculate_local_n_with_diagnostics(pressure, rho_minus, radius)
+        partial_rho = (n_rho_plus[i] - n_rho_minus[i]) / (2.0 * step_rho)
+
+        sigma_n[i] = np.sqrt(
+            (partial_p * sigma_pressure[i]) ** 2 + (partial_rho * sigma_rho[i]) ** 2
+        )
+
+    return sigma_n

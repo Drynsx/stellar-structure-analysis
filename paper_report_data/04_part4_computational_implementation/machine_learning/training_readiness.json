@@ -1,7 +1,83 @@
 {
-  "pinn_trained": false,
-  "available_models": 8,
-  "available_stellar_tracks": 1,
+  "pinn_trained": true,
+  "training_config": {
+    "epochs": 300,
+    "batch_size": 32,
+    "learning_rate": 0.001,
+    "lambda_physics": 0.01,
+    "patience": 20,
+    "weight_decay": 0.0001,
+    "num_heads": 1,
+    "seed": 42,
+    "device": "auto",
+    "output_path": "models/pinn_checkpoint.pt"
+  },
+  "dataset": {
+    "path": "data/processed/pinn_dataset.npz",
+    "samples": 1608,
+    "track_count": 10,
+    "snapshots_per_job": {
+      "data/raw/MESA-Web_Job_03242664908": 8,
+      "data/raw/MESA-Web_Job_07072672332": 3,
+      "data/raw/MESA-Web_Job_07232672690": 172,
+      "data/raw/MESA-Web_Job_08042672988": 9,
+      "data/raw/MESA-Web_Job_08042672990": 288,
+      "data/raw/MESA-Web_Job_08042672992": 292,
+      "data/raw/MESA-Web_Job_08042672994": 244,
+      "data/raw/MESA-Web_Job_08042672996": 225,
+      "data/raw/MESA-Web_Job_08042672998": 194,
+      "data/raw/MESA-Web_Job_08042673000": 173
+    },
+    "excluded_age_over_14_gyr_per_job": {
+      "data/raw/MESA-Web_Job_03242664908": 0,
+      "data/raw/MESA-Web_Job_07072672332": 497,
+      "data/raw/MESA-Web_Job_07232672690": 0,
+      "data/raw/MESA-Web_Job_08042672988": 296,
+      "data/raw/MESA-Web_Job_08042672990": 0,
+      "data/raw/MESA-Web_Job_08042672992": 0,
+      "data/raw/MESA-Web_Job_08042672994": 0,
+      "data/raw/MESA-Web_Job_08042672996": 0,
+      "data/raw/MESA-Web_Job_08042672998": 0,
+      "data/raw/MESA-Web_Job_08042673000": 0
+    }
+  },
+  "checkpoint": "models/pinn_checkpoint.pt",
+  "checkpoint_sha256": "525e43910f3d43741d405c12d42b194b8a4638b584d2bf6699bb65043708857c",
+  "checkpoint_training_config": {
+    "epochs": 300,
+    "batch_size": 32,
+    "learning_rate": 0.001,
+    "lambda_physics": 0.01,
+    "patience": 20,
+    "weight_decay": 0.0001,
+    "num_heads": 1,
+    "seed": 42,
+    "device": "auto",
+    "output_path": "models/pinn_checkpoint.pt"
+  },
+  "architecture": {
+    "input_dim": 15,
+    "width": 128,
+    "depth": 5,
+    "num_heads": 1
+  },
+  "metrics": {
+    "best_validation_loss": 0.008352627977728844,
+    "test_loss": 0.00904338899999857,
+    "epochs_ran": 250,
+    "split_sizes": {
+      "train": 1126,
+      "validation": 241,
+      "test": 241
+    }
+  },
+  "final_epoch": {
+    "epoch": 250,
+    "train_loss": 0.02324022590700123,
+    "validation_loss": 0.008812204003334045
+  },
+  "evidence_package_models": 75,
+  "evidence_package_tracks": 10,
   "paper_target_models": 50000,
   "architecture_implemented": true,
   "split_required": {
@@ -9,13 +85,6 @@
     "validation_percent": 15,
     "test_percent": 15
   },
-  "training_dataset": "data/processed/pinn_dataset.npz",
-  "training_command": ".venv\\Scripts\\python.exe -m stellar_analyzer train-pinn --config configs\\pinn_training.json",
-  "training_required": {
-    "epochs": 300,
-    "batch_size": 4,
-    "learning_rate": 0.001,
-    "patience": 30
-  },
-  "blocking_reason": "One solar-mass MESA track is not sufficient for a generalizable PINN."
+  "split_method": "random per-snapshot permutation (seeded); snapshots of one track can appear in several splits",
+  "training_command": ".venv\\Scripts\\python.exe -m stellar_analyzer train-pinn --config configs\\pinn_training.json"
 }

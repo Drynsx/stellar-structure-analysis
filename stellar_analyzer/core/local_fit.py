@@ -110,10 +110,38 @@ def calculate_local_n_with_diagnostics(
 
     n_local = np.clip(n_local, -25.0, 25.0)
 
-    if len(radius) >= 12:
-        fit_slice = slice(5, min(16, len(radius)))
-        coeff = np.polyfit(radius[fit_slice], n_local[fit_slice], deg=2)
-        n_local[:5] = np.polyval(coeff, radius[:5])
+    # Near r -> 0, d(ln rho)/dr -> 0 by center symmetry, so gamma_local =
+    # dlnP/dlnrho is numerically ill-conditioned and n_local can swing to the
+    # +-25 clip regardless of smoothing. Detect the unstable core zone by
+    # radius fraction (not a fixed index count, since it must scale with
+    # however many points fall inside the true singular region) and replace
+    # it with a quadratic extrapolation from the first stable zone outside it.
+    center_unstable_count = 0
+    if len(radius) >= 20:
+        r_max = radius[-1] if radius[-1] > 0 else radius.max()
+        radius_fraction = radius / r_max
+        instability_zone = radius_fraction < 0.032
+        # require the zone to be a contiguous run starting at the center
+        unstable_idx = np.flatnonzero(instability_zone)
+        if unstable_idx.size and unstable_idx[0] == 0:
+            run_end = int(unstable_idx[-1]) + 1
+            while run_end < len(instability_zone) and instability_zone[run_end]:
+                run_end += 1
+            center_unstable_count = min(run_end, len(radius) - 12)
+            if center_unstable_count > 0:
+                fit_start = center_unstable_count
+                fit_stop = min(fit_start + 15, len(radius))
+                fit_slice = slice(fit_start, fit_stop)
+                coeff = np.polyfit(radius[fit_slice], n_local[fit_slice], deg=2)
+                n_local[:center_unstable_count] = np.polyval(coeff, radius[:center_unstable_count])
+
+    if center_unstable_count > 0:
+        center_note = (
+            f"{center_unstable_count} samples in the numerically singular core "
+            "region (r/R < 0.032, where d(ln rho)/dr -> 0) were replaced with a "
+            "quadratic extrapolation from the nearest stable zone."
+        )
+        warning = f"{warning} {center_note}" if warning else center_note
 
     inverse_order = np.empty_like(order)
     inverse_order[order] = np.arange(len(order))
