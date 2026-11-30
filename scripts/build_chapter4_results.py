@@ -1,0 +1,899 @@
+"""Build chapter4_results/: the Chapter 4 (results) report with every table and figure it cites.
+
+Everything is computed from the versioned evidence (paper_report_data/, outputs/leave_one_track_out/,
+outputs/attention_heads_comparison/, models/pinn_checkpoint.pt) so no number in the report is typed by
+hand. Re-run after scripts/build_paper_report_data.py:
+
+    .venv\\Scripts\\python.exe scripts\\build_chapter4_results.py
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from datetime import date
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+PKG = ROOT / "paper_report_data"
+P1, P2, P3 = PKG / "01_part1_polytropic_indices", PKG / "02_part2_physical_deviations", PKG / "03_part3_global_comparison"
+P4 = PKG / "04_part4_computational_implementation"
+OUT = ROOT / "chapter4_results"
+TABLES, FIGURES, SOURCE = OUT / "tables", OUT / "figures", OUT / "source_data"
+
+DRIVERS = ["delta_n_rad", "delta_n_mu", "delta_n_conv", "delta_n_nuc", "delta_n_deg"]
+DRIVER_NAMES = {"delta_n_rad": "Radiation pressure", "delta_n_mu": "Composition gradient",
+                "delta_n_conv": "Convection", "delta_n_nuc": "Nuclear concentration", "delta_n_deg": "Degeneracy"}
+STAGES = ["pre-main-sequence", "main-sequence", "post-main-sequence", "core-helium-burning", "post-core-helium-burning"]
+N_UPPER_BOUND = 8.0  # global_fit.py rejects n > 8
+
+# Validated reference palette (dataviz skill, light mode): categorical slots in fixed order.
+SLOTS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+BLUE_RAMP = ["#a9cbf2", "#82b3eb", "#5c9be5", "#3d88e2", "#257de0", "#1f69bd", "#19559a", "#134177", "#0d2d54"]
+TEXT, TEXT2, GRID = "#191919", "#666666", "#e6e6e6"
+
+plt.rcParams.update({
+    "font.family": "DejaVu Sans", "font.size": 10, "axes.titlesize": 12, "axes.titleweight": "bold",
+    "axes.labelsize": 10, "axes.edgecolor": "#bbbbbb", "axes.labelcolor": TEXT, "xtick.color": TEXT2,
+    "ytick.color": TEXT2, "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6,
+    "axes.axisbelow": True, "axes.grid.axis": "y", "axes.spines.top": False, "axes.spines.right": False, "legend.frameon": False,
+    "figure.facecolor": "white", "savefig.facecolor": "white", "lines.linewidth": 2,
+})
+
+
+def _git_head() -> str:
+    try:
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
+                              text=True, check=True).stdout.strip()
+    except Exception:
+        return "unknown"
+
+
+def _f(value: float, digits: int = 3) -> str:
+    return f"{value:.{digits}f}"
+
+
+def _pct(value: float, digits: int = 1) -> str:
+    return f"{100 * value:.{digits}f}%"
+
+
+def _md_table(frame: pd.DataFrame, floatfmt: dict[str, str] | None = None) -> str:
+    floatfmt = floatfmt or {}
+    header = "| " + " | ".join(map(str, frame.columns)) + " |"
+    rule = "| " + " | ".join(":---" if i == 0 else "---:" for i in range(len(frame.columns))) + " |"
+    rows = []
+    for _, row in frame.iterrows():
+        cells = []
+        for col in frame.columns:
+            value = row[col]
+            if pd.api.types.is_integer_dtype(frame[col]) or pd.api.types.is_bool_dtype(frame[col]):
+                cells.append(str(frame[col].dtype.type(value)) if not pd.api.types.is_bool_dtype(frame[col])
+                             else str(bool(value)))
+            elif isinstance(value, (float, np.floating)):
+                cells.append(format(value, floatfmt.get(col, ".3f")) if np.isfinite(value) else "n/a")
+            else:
+                cells.append(str(value))
+        rows.append("| " + " | ".join(cells) + " |")
+    return "\n".join([header, rule, *rows])
+
+
+def _save(fig, name: str) -> str:
+    fig.savefig(FIGURES / name, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return f"figures/{name}"
+
+
+# ---------------------------------------------------------------------------------------------- data
+
+def load() -> dict:
+    src = pd.read_csv(P1 / "source_manifest.csv")
+    frame = (
+        src[["star_id", "track_id", "profile_number", "initial_mass_msun", "mass_msun", "age_years", "evolution_stage"]]
+        .merge(pd.read_csv(P1 / "global_parameters.csv")[["star_id", "radius_rsun", "teff_k", "luminosity_lsun"]], on="star_id")
+        .merge(pd.read_csv(P1 / "global_fits.csv")[["star_id", "n_global", "reduced_chi2"]], on="star_id")
+        .merge(pd.read_csv(P1 / "piecewise_fits.csv")[["star_id", "n_core", "n_rad", "n_conv", "chi2_piecewise", "success"]]
+               .rename(columns={"success": "piecewise_success"}), on="star_id")
+        .merge(pd.read_csv(P1 / "internal_consistency.csv")[["star_id", "radial_mean_n_local", "absolute_global_local_difference"]], on="star_id")
+        .merge(pd.read_csv(P1 / "quality_checks.csv")[["star_id", "hydrostatic_ok_5_percent", "hydrostatic_max_relative_error"]], on="star_id")
+        .merge(pd.read_csv(P2 / "deviation_summary.csv"), on="star_id")
+        .merge(pd.read_csv(P3 / "global_residuals.csv")[["star_id", "n_base", "delta_n_observed", "delta_n_theory", "delta_global"]], on="star_id")
+        .merge(pd.read_csv(P3 / "anomaly_screening.csv")[["star_profile_id", "classification", "included_in_anomaly_rate"]]
+               .rename(columns={"star_profile_id": "star_id"}), on="star_id")
+    )
+    boot = pd.DataFrame(json.loads((P1 / "bootstrap_protocol.json").read_text(encoding="utf-8"))["results"])
+    boot = boot.rename(columns={"profile": "profile_number"})[["track_id", "profile_number", "sigma_n", "mean_n", "success_rate"]]
+    frame = frame.merge(boot, on=["track_id", "profile_number"], how="left")
+    frame["age_gyr"] = frame["age_years"] / 1e9
+    frame["at_n_bound"] = frame["n_global"] >= N_UPPER_BOUND - 0.01
+    frame["stage_order"] = frame["evolution_stage"].map({s: i for i, s in enumerate(STAGES)})
+    readiness = json.loads((P4 / "machine_learning" / "training_readiness.json").read_text(encoding="utf-8"))
+    return {
+        "frame": frame,
+        "contrib": pd.read_csv(P3 / "contribution_percentages.csv"),
+        "driver_err": pd.read_csv(P2 / "driver_error_propagation.csv"),
+        "anomaly": json.loads((P3 / "anomaly_rate_summary.json").read_text(encoding="utf-8")),
+        "excluded": pd.read_csv(P3 / "excluded_snapshots.csv"),
+        "readiness": readiness,
+        "loto": readiness.get("leave_one_track_out"),
+        "heads": readiness.get("attention_heads_comparison"),
+        "external": json.loads((P4 / "validation" / "external_validation_summary.json").read_text(encoding="utf-8")),
+        "external_rows": pd.read_csv(P4 / "validation" / "external_validation.csv"),
+        "manifest": pd.read_csv(ROOT / "data" / "raw" / "mesa_web_jobs_manifest.csv"),
+    }
+
+
+# -------------------------------------------------------------------------------------------- tables
+
+def build_tables(d: dict) -> dict[str, pd.DataFrame]:
+    f = d["frame"]
+    man = d["manifest"]
+    t = {}
+
+    rows = []
+    for mass, grp in f.groupby("initial_mass_msun"):
+        jobs = sorted(grp["track_id"].unique())
+        man_rows = man[man["initial_mass_msun"] == mass]
+        rows.append({
+            "Initial mass (Msun)": f"{mass:g}",
+            "MESA-Web jobs used": ", ".join(j.replace("MESA-Web_Job_", "") for j in jobs),
+            "Duplicate jobs dropped": ", ".join(r.job_dir.replace("MESA-Web_Job_", "")
+                                                for r in man_rows.itertuples() if isinstance(r.duplicate_of, str)) or "-",
+            "Final mass (Msun)": float(man_rows["final_mass_msun"].iloc[0]),
+            "Snapshots in evidence package": len(grp),
+            "Stages covered": ", ".join(s for s in STAGES if s in set(grp["evolution_stage"])),
+            "Age range (Gyr)": ("<0.001" if grp['age_gyr'].min() < 1e-3 else f"{grp['age_gyr'].min():.3g}")
+                               + f" to {grp['age_gyr'].max():.3g}",
+        })
+    t["t4_01_dataset_by_star"] = pd.DataFrame(rows)
+
+    t["t4_02_global_index_by_star"] = f.groupby("initial_mass_msun").agg(
+        snapshots=("star_id", "size"),
+        n_global_mean=("n_global", "mean"), n_global_min=("n_global", "min"), n_global_max=("n_global", "max"),
+        fits_at_n_upper_bound=("at_n_bound", "sum"),
+        bootstrap_sigma_n_median=("sigma_n", "median"),
+        reduced_chi2_median=("reduced_chi2", "median"),
+    ).reset_index().rename(columns={"initial_mass_msun": "initial_mass_msun"})
+
+    t["t4_03_global_index_by_stage"] = (
+        f.groupby("evolution_stage").agg(
+            snapshots=("star_id", "size"), n_global_mean=("n_global", "mean"), n_global_median=("n_global", "median"),
+            n_global_min=("n_global", "min"), n_global_max=("n_global", "max"), fits_at_n_upper_bound=("at_n_bound", "sum"),
+        ).reindex([s for s in STAGES if s in set(f["evolution_stage"])]).reset_index()
+    )
+
+    t["t4_04_piecewise_and_internal_consistency_by_star"] = f.groupby("initial_mass_msun").agg(
+        n_core_mean=("n_core", "mean"), n_rad_mean=("n_rad", "mean"), n_conv_mean=("n_conv", "mean"),
+        piecewise_success=("piecewise_success", "sum"),
+        mean_abs_n_global_minus_mean_n_local=("absolute_global_local_difference", "mean"),
+        hydrostatic_pass_5pct=("hydrostatic_ok_5_percent", "sum"), snapshots=("star_id", "size"),
+    ).reset_index()
+
+    contrib = d["contrib"].merge(f[["star_id", "initial_mass_msun", "evolution_stage"]], on="star_id")
+    by_star = contrib.pivot_table(index="initial_mass_msun", columns="driver", values="absolute_contribution_percent",
+                                  aggfunc="mean")[DRIVERS]
+    by_star.columns = [DRIVER_NAMES[c] + " (%)" for c in by_star.columns]
+    t["t4_05_driver_contribution_by_star"] = by_star.reset_index()
+    by_stage = contrib.pivot_table(index="evolution_stage", columns="driver", values="absolute_contribution_percent",
+                                   aggfunc="mean")[DRIVERS].reindex([s for s in STAGES if s in set(contrib["evolution_stage"])])
+    by_stage.columns = [DRIVER_NAMES[c] + " (%)" for c in by_stage.columns]
+    t["t4_06_driver_contribution_by_stage"] = by_stage.reset_index()
+
+    dominant = contrib.loc[contrib.groupby("star_id")["absolute_contribution_percent"].idxmax()]
+    err = d["driver_err"]
+    t["t4_07_driver_statistics"] = pd.DataFrame([{
+        "Driver": DRIVER_NAMES[drv],
+        "Mean delta_n (mass-weighted)": f[drv].mean(), "Median delta_n": f[drv].median(), "Max delta_n": f[drv].max(),
+        "Mean contribution (%)": contrib.loc[contrib["driver"] == drv, "absolute_contribution_percent"].mean(),
+        "Snapshots where dominant": int((dominant["driver"] == drv).sum()),
+        "Median sigma (1% input error, innermost layer)": err[f"sigma_{drv}"].median(),
+    } for drv in DRIVERS])
+
+    t["t4_08_global_residual_by_star"] = f.groupby("initial_mass_msun").agg(
+        snapshots=("star_id", "size"), n_base_3_count=("n_base", lambda s: int((s == 3.0).sum())),
+        delta_n_observed_mean=("delta_n_observed", "mean"), delta_n_theory_mean=("delta_n_theory", "mean"),
+        delta_global_median=("delta_global", "median"), max_abs_delta_global=("delta_global", lambda s: s.abs().max()),
+        anomalies=("classification", lambda s: int((s == "Anomaly").sum())),
+    ).reset_index()
+    t["t4_09_anomaly_by_stage"] = (
+        f.groupby("evolution_stage").agg(
+            snapshots=("star_id", "size"), anomalies=("classification", lambda s: int((s == "Anomaly").sum())),
+            delta_global_median=("delta_global", "median"), max_abs_delta_global=("delta_global", lambda s: s.abs().max()),
+        ).reindex([s for s in STAGES if s in set(f["evolution_stage"])]).reset_index()
+    )
+    anomalies = f[f["classification"] == "Anomaly"].sort_values(["initial_mass_msun", "age_gyr"])
+    t["t4_10_anomalous_snapshots"] = anomalies[[
+        "star_id", "initial_mass_msun", "age_gyr", "evolution_stage", "n_global", "at_n_bound",
+        "delta_n_observed", "delta_n_theory", "delta_global", "delta_n_rad",
+    ]].reset_index(drop=True)
+    t["t4_11_excluded_snapshots"] = d["excluded"]
+
+    m = d["readiness"]["metrics"]
+    t["t4_12_pinn_training"] = pd.DataFrame([{
+        "Snapshots (train/validation/test)": f"{m['split_sizes']['train']}/{m['split_sizes']['validation']}/{m['split_sizes']['test']}",
+        "Split": m.get("split_method", "random per-snapshot 70/15/15"),
+        "Epochs run (max 300)": m["epochs_ran"], "Best validation loss": m["best_validation_loss"],
+        "Test loss": m["test_loss"],
+    }])
+    if d["loto"]:
+        loto = pd.DataFrame(d["loto"]["folds"])
+        t["t4_13_leave_one_track_out"] = loto[[
+            "held_out_initial_mass_msun", "held_out_snapshots", "train_snapshots", "held_out_loss",
+            "held_out_delta_n_mse", "held_out_profile_mse", "held_out_to_random_split_ratio", "mass_position",
+        ]]
+    if d["heads"]:
+        runs = pd.DataFrame(d["heads"]["runs"])
+        t["t4_14_attention_heads"] = runs.pivot_table(index="seed", columns="num_heads", values="test_loss").reset_index()
+        t["t4_14_attention_heads"].columns = ["seed"] + [f"test_loss_{c}_head{'s' if c > 1 else ''}"
+                                                         for c in t["t4_14_attention_heads"].columns[1:]]
+    t["t4_15_external_validation"] = d["external_rows"].drop(columns=["metric_meaning"])
+    return t
+
+
+# ------------------------------------------------------------------------------------------- figures
+
+def build_figures(d: dict) -> dict[str, str]:
+    f = d["frame"]
+    figs = {}
+    masses = sorted(f["initial_mass_msun"].unique())
+    ramp = {m: BLUE_RAMP[round(i * (len(BLUE_RAMP) - 1) / max(len(masses) - 1, 1))] for i, m in enumerate(masses)}
+
+    # 4.1 global n vs age, one line per star (sequential ramp encodes mass)
+    fig, ax = plt.subplots(figsize=(7.5, 4.2))
+    for mass in masses:
+        g = f[f["initial_mass_msun"] == mass].sort_values(["age_years", "profile_number"])
+        ax.plot(np.arange(1, len(g) + 1), g["n_global"], "-o", color=ramp[mass], ms=4, label=f"{mass:g}")
+    ax.axhline(N_UPPER_BOUND, color=TEXT2, lw=1, ls="--")
+    ax.text(1, N_UPPER_BOUND - 0.15, "fit upper bound n = 8", color=TEXT2, fontsize=8, va="top")
+    ax.axhline(1.5, color=TEXT2, lw=0.8, ls=":")
+    ax.axhline(3.0, color=TEXT2, lw=0.8, ls=":")
+    ax.set_xlabel("Snapshot along the track (evenly spaced in model number; early to late)")
+    ax.set_ylabel("Global polytropic index n_global")
+    ax.set_title("Global polytropic index along each evolutionary track")
+    ax.legend(title="Initial mass\n(Msun)", fontsize=8, title_fontsize=8, loc="upper left", bbox_to_anchor=(1.01, 1.0))
+    figs["n_global_vs_age"] = _save(fig, "fig4_01_n_global_vs_age.png")
+
+    # 4.2 n_global by evolutionary stage (strip + median)
+    fig, ax = plt.subplots(figsize=(7.5, 3.8))
+    stages = [s for s in STAGES if s in set(f["evolution_stage"])]
+    rng = np.random.default_rng(0)
+    for i, stage in enumerate(stages):
+        vals = f.loc[f["evolution_stage"] == stage, "n_global"].to_numpy()
+        ax.scatter(i + rng.uniform(-0.15, 0.15, len(vals)), vals, s=22, color=SLOTS[0], edgecolor="white", lw=0.6, zorder=3)
+        ax.hlines(np.median(vals), i - 0.3, i + 0.3, color=TEXT, lw=2, zorder=4)
+    ax.set_xticks(range(len(stages)), [s.replace("-", "-\n", 1) for s in stages], fontsize=8)
+    ax.set_ylabel("n_global")
+    ax.set_title("Global index by evolutionary stage (bar = median)")
+    figs["n_global_by_stage"] = _save(fig, "fig4_02_n_global_by_stage.png")
+
+    # 4.3 piecewise indices per star
+    pw = f.groupby("initial_mass_msun")[["n_core", "n_rad", "n_conv"]].mean()
+    fig, ax = plt.subplots(figsize=(7.5, 3.8))
+    x = np.arange(len(pw))
+    for k, (col, label) in enumerate([("n_core", "Core (r/R < 0.25)"), ("n_rad", "Radiative (0.25-0.70)"),
+                                      ("n_conv", "Convective (> 0.70)")]):
+        ax.bar(x + (k - 1) * 0.26, pw[col], width=0.24, color=SLOTS[k], label=label, edgecolor="white", linewidth=1)
+    ax.axhline(1.5, color=TEXT2, lw=0.8, ls=":")
+    ax.axhline(3.0, color=TEXT2, lw=0.8, ls=":")
+    ax.set_xticks(x, [f"{m:g}" for m in pw.index])
+    ax.set_xlabel("Initial mass (Msun)")
+    ax.set_ylabel("Mean piecewise n")
+    ax.set_title("Piecewise polytropic index per zone")
+    ax.legend(ncol=3, fontsize=8, loc="upper left")
+    figs["piecewise"] = _save(fig, "fig4_03_piecewise_by_star.png")
+
+    # 4.4 driver contribution per star (stacked, 5 categorical slots in fixed order)
+    contrib = d["contrib"].merge(f[["star_id", "initial_mass_msun"]], on="star_id")
+    table = contrib.pivot_table(index="initial_mass_msun", columns="driver", values="absolute_contribution_percent",
+                                aggfunc="mean")[DRIVERS]
+    fig, ax = plt.subplots(figsize=(7.5, 4.2))
+    bottom = np.zeros(len(table))
+    for k, drv in enumerate(DRIVERS):
+        ax.bar(range(len(table)), table[drv], bottom=bottom, color=SLOTS[k], label=DRIVER_NAMES[drv],
+               edgecolor="white", linewidth=1.5, width=0.7)
+        bottom += table[drv].to_numpy()
+    ax.set_xticks(range(len(table)), [f"{m:g}" for m in table.index])
+    ax.set_xlabel("Initial mass (Msun)")
+    ax.set_ylabel("Mean contribution f_i (%)")
+    ax.set_ylim(0, 100)
+    ax.set_title("Relative contribution of the five deviation drivers")
+    ax.legend(ncol=3, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.15))
+    figs["drivers"] = _save(fig, "fig4_04_driver_contribution_by_star.png")
+
+    # 4.5 delta_global per snapshot vs mass, threshold +/-5
+    fig, ax = plt.subplots(figsize=(7.5, 4.0))
+    idx = {m: i for i, m in enumerate(masses)}
+    for label, color, mask in (("Normal", SLOTS[0], f["classification"] == "Normal"),
+                               ("Anomaly (|delta_global| > 5)", SLOTS[7], f["classification"] == "Anomaly")):
+        sub = f[mask]
+        ax.scatter(sub["initial_mass_msun"].map(idx) + rng.uniform(-0.18, 0.18, len(sub)), sub["delta_global"],
+                   s=26, color=color, edgecolor="white", lw=0.6, label=label, zorder=3)
+    for y in (5, -5):
+        ax.axhline(y, color=TEXT2, lw=1, ls="--")
+    ax.set_xticks(range(len(masses)), [f"{m:g}" for m in masses])
+    ax.set_xlabel("Initial mass (Msun)")
+    ax.set_ylabel("delta_global")
+    ax.set_title("Anomaly score of every eligible snapshot")
+    ax.legend(fontsize=8, loc="lower left")
+    figs["delta_global"] = _save(fig, "fig4_05_delta_global_by_star.png")
+
+    # 4.6 training curve from the final checkpoint
+    try:
+        import torch
+        ckpt = torch.load(ROOT / "models" / "pinn_checkpoint.pt", map_location="cpu", weights_only=False)
+        hist = pd.DataFrame(ckpt["history"])
+        fig, ax = plt.subplots(figsize=(7.5, 3.6))
+        ax.plot(hist["epoch"], hist["train_loss"], color=SLOTS[0], label="Training loss (incl. physics term)")
+        ax.plot(hist["epoch"], hist["validation_loss"], color=SLOTS[1], label="Validation loss")
+        ax.set_yscale("log")
+        ax.set_xlabel("Epoch")
+        ax.set_ylabel("Loss")
+        ax.set_title("PINN training history (final checkpoint)")
+        ax.legend(fontsize=8)
+        figs["training"] = _save(fig, "fig4_06_pinn_training_curve.png")
+    except Exception as exc:  # checkpoint is gitignored; report says so if it is missing
+        print(f"  training curve skipped: {exc}")
+
+    # 4.7 LOTO ratio
+    if d["loto"]:
+        loto = pd.DataFrame(d["loto"]["folds"])
+        fig, ax = plt.subplots(figsize=(7.5, 3.8))
+        ax.bar(range(len(loto)), loto["held_out_to_random_split_ratio"], color=SLOTS[0], width=0.6)
+        ax.axhline(1.0, color=TEXT, lw=1.2, ls="--", label="Random-split test loss (ratio = 1)")
+        ax.legend(fontsize=8, loc="upper right")
+        ax.set_yscale("log")
+        for i, r in loto.iterrows():
+            ax.text(i, r["held_out_to_random_split_ratio"] * 1.12, f"{r['held_out_to_random_split_ratio']:.1f}x",
+                    ha="center", fontsize=8, color=TEXT)
+        ax.set_xticks(range(len(loto)), [f"{m:g}\n(n={k})" for m, k in zip(loto["held_out_initial_mass_msun"],
+                                                                           loto["held_out_snapshots"])], fontsize=8)
+        ax.set_xlabel("Held-out star, initial mass in Msun (held-out snapshots)")
+        ax.set_ylabel("Held-out loss / random-split test loss")
+        ax.set_title("Leave-one-track-out: PINN loss on an unseen star")
+        figs["loto"] = _save(fig, "fig4_07_leave_one_track_out.png")
+
+    # 4.8 attention heads, paired by seed
+    if d["heads"]:
+        runs = pd.DataFrame(d["heads"]["runs"]).pivot_table(index="seed", columns="num_heads", values="test_loss")
+        fig, ax = plt.subplots(figsize=(5.5, 3.6))
+        cols = list(runs.columns)
+        for seed, row in runs.iterrows():
+            ax.plot(range(len(cols)), row.to_numpy(), "-", color="#bbbbbb", lw=1, zorder=1)
+        for k, c in enumerate(cols):
+            ax.scatter(np.full(len(runs), k), runs[c], s=40, color=SLOTS[k], edgecolor="white", zorder=3,
+                       label=f"{c} head{'s' if c > 1 else ''}")
+        ax.set_xticks(range(len(cols)), [f"{c} head{'s' if c > 1 else ''}" for c in cols])
+        ax.set_xlim(-0.5, len(cols) - 0.5)
+        ax.set_ylabel("Test loss")
+        ax.set_title("Attention heads, paired by seed")
+        figs["heads"] = _save(fig, "fig4_08_attention_heads.png")
+
+    # 4.9 Model S vs MESA 1 Msun density profile
+    ext = d["external"]["model_s"]
+    solar_id = f.loc[(f["track_id"] == ext["computed_track"]) & (f["profile_number"] == ext["computed_profile_number"]), "star_id"]
+    model_s = pd.read_csv(ROOT / "data" / "reference" / "model_s_profile.csv", comment="#")
+    if len(solar_id):
+        mesa = pd.read_csv(P1 / "profiles" / f"{solar_id.iloc[0]}.csv")
+        fig, ax = plt.subplots(figsize=(7.0, 3.8))
+        ax.plot(mesa["radius_fraction"], np.log10(mesa["density_g_cm3"]), color=SLOTS[0],
+                label=f"MESA-Web 1.0 Msun, {ext['computed_age_gyr']:.2f} Gyr")
+        ax.plot(model_s["r_over_r"], np.log10(model_s["rho_g_cm3"]), "o", ms=4, color=SLOTS[1],
+                markeredgecolor="white", label="Model S (Christensen-Dalsgaard et al. 1996)")
+        ax.set_xlabel("r / R")
+        ax.set_ylabel("log10 density (g cm^-3)")
+        ax.set_title("External validation: density profile vs Model S")
+        ax.legend(fontsize=8)
+        figs["model_s"] = _save(fig, "fig4_09_model_s_density.png")
+
+    # evidence-package figures reused as-is
+    for src in sorted(PKG.glob("*/plots/*.png")):
+        name = f"pkg_{src.parent.parent.name.split('_')[0]}_{src.name}"
+        shutil.copy2(src, FIGURES / name)
+        figs[f"pkg:{src.stem}"] = f"figures/{name}"
+    return figs
+
+
+# -------------------------------------------------------------------------------------------- report
+
+def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> str:
+    f = d["frame"]
+    a = d["anomaly"]
+    ext = d["external"]
+    m = d["readiness"]["metrics"]
+    loto = d["loto"]
+    n_stars = f["initial_mass_msun"].nunique()
+    n_jobs = f["track_id"].nunique()
+    masses = ", ".join(f"{x:g}" for x in sorted(f["initial_mass_msun"].unique()))
+    at_bound = f[f["at_n_bound"]]
+    hydro_pass = int(f["hydrostatic_ok_5_percent"].sum())
+    gl = f["absolute_global_local_difference"]
+    contrib = d["contrib"]
+    mean_contrib = contrib.groupby("driver")["absolute_contribution_percent"].mean()
+    dominant = contrib.loc[contrib.groupby("star_id")["absolute_contribution_percent"].idxmax(), "driver"].value_counts()
+    anomalies = f[f["classification"] == "Anomaly"]
+    anomaly_masses = ", ".join(f"{x:g}" for x in sorted(anomalies["initial_mass_msun"].unique()))
+    early = f[f["evolution_stage"].isin(["pre-main-sequence", "main-sequence"])]
+    without = a.get("without_exclusions") or {}
+    age_ex = a["excluded"]["age_over_14_gyr"]
+    pw_ex = a["excluded"]["piecewise_success_false"]
+
+    lines: list[str] = []
+    w = lines.append
+    w("# Chapter 4 - Results")
+    w("")
+    w(f"*Generated {date.today().isoformat()} by `scripts/build_chapter4_results.py` from commit `{_git_head()}`. "
+      "Every number below is read from the files in `source_data/` and `tables/`; re-run the script after "
+      "regenerating the evidence package instead of editing numbers by hand.*")
+    w("")
+    w("## 4.0 Data actually analysed")
+    w("")
+    w(f"The results come from **{n_stars} distinct MESA-Web stellar evolution tracks** (initial masses {masses} "
+      f"Msun, Z = 0.02, MESA r12778), stored as {n_jobs} MESA-Web jobs. Two further jobs were byte-identical "
+      "re-runs (identical inlists) and were dropped automatically; the two 0.8 Msun jobs use identical physics "
+      "and differ only in profile cadence, so they are treated as one star wherever stars are counted.")
+    w("")
+    w(f"* **Evidence package (Sections 4.1-4.3):** {len(f)} snapshots, at most 8 evenly spaced in model number per "
+      "track, each regridded to 500 radial points.")
+    w(f"* **PINN dataset (Section 4.4):** {sum(m['split_sizes'].values())} snapshots (every snapshot of every track "
+      "younger than 14 Gyr).")
+    w(f"* **Excluded:** {age_ex['count']} snapshots older than 14 Gyr (all in the 0.8 Msun jobs) and "
+      f"{pw_ex['count']} snapshots with a non-converged piecewise fit (Section 4.3.2).")
+    w("")
+    w("**Scope statement for Chapter 1/4.** The analysed sample covers 0.8-5 Msun at solar metallicity from "
+      "MESA-Web only. The originally planned 0.1-10 Msun range and the >50,000-model MIST/BaSTI grid were not "
+      "analysed and belong in the limitations / future-work section (Section 4.7).")
+    w("")
+    w("Table 4.1 - Stars in the sample (`tables/t4_01_dataset_by_star.csv`)")
+    w("")
+    w(_md_table(t["t4_01_dataset_by_star"], {"Final mass (Msun)": ".3f"}))
+    w("")
+
+    # ---- 4.1
+    w("## 4.1 Part 1 - Polytropic indices of real stellar models")
+    w("")
+    w("### 4.1.1 Global polytropic index")
+    w("")
+    w(f"Across all {len(f)} snapshots the fitted global index spans n_global = {_f(f['n_global'].min(), 2)}-"
+      f"{_f(f['n_global'].max(), 2)} (median {_f(f['n_global'].median(), 2)}). No single n describes the sample: "
+      "the index rises with evolutionary stage, from a near-convective "
+      f"n = {_f(f.loc[f['evolution_stage']=='pre-main-sequence','n_global'].median(), 2)} (median, pre-main-sequence) "
+      f"to {_f(f.loc[f['evolution_stage']=='main-sequence','n_global'].median(), 2)} on the main sequence and "
+      f"{_f(f.loc[f['evolution_stage']=='post-core-helium-burning','n_global'].median(), 2)} after core helium burning, "
+      "as the core becomes centrally condensed (Figures 4.1-4.2, Tables 4.2-4.3).")
+    w("")
+    w(f"Bootstrap resampling (1,000 resamples per snapshot, seed 42) completed with a "
+      f"{_pct(f['success_rate'].min(), 0)} success rate for every snapshot. The median bootstrap uncertainty is "
+      f"sigma_n = {_f(f['sigma_n'].median(), 3)} (75th percentile {_f(f['sigma_n'].quantile(0.75), 3)}, maximum "
+      f"{_f(f['sigma_n'].max(), 3)}), so the stage-to-stage changes in n_global are far larger than the fit "
+      "uncertainty.")
+    w("")
+    w(f"**Caveat - fits at the bound.** {len(at_bound)} snapshots "
+      f"({', '.join(sorted({f'{x:g} Msun' for x in at_bound['initial_mass_msun']}))}, all post-core-helium-burning) "
+      "returned n_global = 8.000, the upper limit the fitter allows. For these profiles the true best-fit index is "
+      "not constrained (the giant envelopes are far less centrally condensed than any polytrope with n <= 8 can "
+      "represent); treat their n_global as a lower bound, not a measurement.")
+    w("")
+    w(f"![Figure 4.1]({figs['n_global_vs_age']})")
+    w("")
+    w("Figure 4.1 - Global polytropic index along each track (snapshots in evolutionary order). Dotted lines: n = 1.5 and n = 3; dashed: fitter bound.")
+    w("")
+    w(f"![Figure 4.2]({figs['n_global_by_stage']})")
+    w("")
+    w("Figure 4.2 - Global index by evolutionary stage.")
+    w("")
+    w("Table 4.2 - Global index per star (`tables/t4_02_global_index_by_star.csv`)")
+    w("")
+    w(_md_table(t["t4_02_global_index_by_star"], {"initial_mass_msun": "g", "reduced_chi2_median": ".1f"}))
+    w("")
+    w("Table 4.3 - Global index per evolutionary stage (`tables/t4_03_global_index_by_stage.csv`)")
+    w("")
+    w(_md_table(t["t4_03_global_index_by_stage"]))
+    w("")
+    w("### 4.1.2 Local and piecewise indices")
+    w("")
+    w("The local index n(r) = (dlnP/dlnrho - 1)^-1 (Savitzky-Golay derivative, core extrapolated below r/R = 0.032 "
+      "where dlnrho/dr -> 0) and its 1%-input-error propagation are shown in the evidence-package figure below. "
+      "The piecewise fit (core r/R < 0.25, radiative 0.25-0.70, convective > 0.70, pressure-continuity enforced) "
+      f"converged for {int(f['piecewise_success'].sum())} of {len(f)} snapshots. Averaged per star, the envelope index "
+      f"n_conv = {_f(t['t4_04_piecewise_and_internal_consistency_by_star']['n_conv_mean'].min(), 2)}-"
+      f"{_f(t['t4_04_piecewise_and_internal_consistency_by_star']['n_conv_mean'].max(), 2)} and the radiative-zone index "
+      f"n_rad = {_f(t['t4_04_piecewise_and_internal_consistency_by_star']['n_rad_mean'].min(), 2)}-"
+      f"{_f(t['t4_04_piecewise_and_internal_consistency_by_star']['n_rad_mean'].max(), 2)}; neither zone sits at the "
+      "textbook values (1.5 and 3) because each zone average mixes stages with very different structure (Figure 4.3).")
+    w("")
+    w(f"![Figure 4.3]({figs['piecewise']})")
+    w("")
+    w("Figure 4.3 - Mean piecewise index per zone and star.")
+    w("")
+    if "pkg:local_n_error_propagation" in figs:
+        w(f"![Local n with propagated error]({figs['pkg:local_n_error_propagation']})")
+        w("")
+        w("Figure 4.3b - Local index n(r) with propagated uncertainty (evidence package).")
+        w("")
+    w("### 4.1.3 Internal consistency")
+    w("")
+    w(f"* **Global vs radially averaged local index.** |n_global - <n_local>| has mean {_f(gl.mean(), 2)} and median "
+      f"{_f(gl.median(), 2)}; it is below 0.5 for {int((gl < 0.5).sum())} of {len(f)} snapshots. By stage the median is "
+      + ", ".join(f"{s} {v:.2f}" for s, v in f.groupby("evolution_stage")["absolute_global_local_difference"].median()
+                  .reindex([s for s in STAGES if s in set(f["evolution_stage"])]).items())
+      + ": agreement is best on the main sequence and worst after core helium burning, where n_local varies strongly "
+      "across the star and a single n is not representative.")
+    w(f"* **Piecewise vs global chi^2.** The piecewise chi^2 is lower for all {len(f)} snapshots, **but the two "
+      "statistics are not on the same scale**: the global fit's chi^2 is computed on rho(r) with a 3% error model, "
+      "the piecewise fit's on ln P versus ln rho. The comparison therefore does not yet demonstrate the "
+      "\"significantly lower chi^2\" required by Chapter 3; a like-for-like comparison (both on rho(r), or an F-test "
+      "on the same residuals) is needed before this claim is made.")
+    w(f"* **Hydrostatic equilibrium check.** Only {hydro_pass} of {len(f)} regridded profiles satisfy dP/dr = -Gm rho/r^2 "
+      "to within 5% everywhere: "
+      + ", ".join(f"{s} {int(g['hydrostatic_ok_5_percent'].sum())}/{len(g)}" for s, g in
+                  sorted(f.groupby("evolution_stage"), key=lambda kv: STAGES.index(kv[0])))
+      + ". Failures are retained, not removed, and are concentrated in post-main-sequence models; their cause "
+      "(model physics vs regridding of steep envelope gradients) has not been isolated.")
+    w("")
+    w("Table 4.4 - Piecewise indices and internal consistency per star "
+      "(`tables/t4_04_piecewise_and_internal_consistency_by_star.csv`)")
+    w("")
+    w(_md_table(t["t4_04_piecewise_and_internal_consistency_by_star"], {"initial_mass_msun": "g"}))
+    w("")
+    if "pkg:internal_external_validation" in figs:
+        w(f"![Internal consistency]({figs['pkg:internal_external_validation']})")
+        w("")
+        w("Figure 4.3c - Internal-consistency checks (evidence package).")
+        w("")
+
+    # ---- 4.2
+    w("## 4.2 Part 2 - Physical drivers of the deviation")
+    w("")
+    w("Each driver's mass-weighted <delta_n_i> was converted into a relative contribution f_i = |<delta_n_i>| / "
+      "sum |<delta_n_j>| x 100% (sums to 100% for every snapshot).")
+    w("")
+    order = mean_contrib.sort_values(ascending=False)
+    w("* **Overall ranking (mean f_i):** " + "; ".join(f"{DRIVER_NAMES[k]} {v:.1f}%" for k, v in order.items()) + ".")
+    w("* **Dominant driver per snapshot:** " + "; ".join(f"{DRIVER_NAMES[k]} in {v}" for k, v in dominant.items())
+      + f" of {len(f)} snapshots.")
+    conv_early = contrib.merge(f[["star_id", "evolution_stage"]], on="star_id")
+    stage_tab = t["t4_06_driver_contribution_by_stage"].set_index("evolution_stage")
+    def _top(stage: str) -> str:
+        row = stage_tab.loc[stage].sort_values(ascending=False)
+        return f"{row.index[0].replace(' (%)', '').lower()} {row.iloc[0]:.0f}%, then {row.index[1].replace(' (%)', '').lower()} {row.iloc[1]:.0f}%"
+    w("* **By evolutionary stage** (Table 4.6): " + "; ".join(f"{s}: {_top(s)}" for s in stage_tab.index) + ". "
+      "Convection controls the fully convective pre-main-sequence models, central energy concentration (with "
+      "degeneracy) the main sequence, and radiation pressure every post-main-sequence stage.")
+    star_tab = t["t4_05_driver_contribution_by_star"].set_index("initial_mass_msun")["Radiation pressure (%)"]
+    w(f"* **By mass** (Table 4.5): the radiation-pressure share grows with mass among the evolved-track stars, from "
+      f"{star_tab.loc[1.2]:.0f}% at 1.2 Msun to {star_tab.loc[5.0]:.0f}% at 5 Msun, while the 0.8 and 1.0 Msun samples "
+      "(pre-main-sequence and main-sequence only) are convection-dominated.")
+    w(f"* The composition-gradient term is negligible everywhere (mean f_mu = {mean_contrib['delta_n_mu']:.2f}%); "
+      "with the Chapter 3 coefficient (0.8) and H_rho in units of R it cannot compete with the other drivers.")
+    err = d["driver_err"]
+    w(f"* **Error propagation** (1% input uncertainty, evaluated at the innermost processed layer only; Table 4.7): "
+      f"the radiation term is well constrained (median sigma {err['sigma_delta_n_rad'].median():.3f} on a median "
+      f"central value of {err['delta_n_rad'].median():.2f}), but the nuclear-concentration term is not: its median "
+      f"propagated sigma ({err['sigma_delta_n_nuc'].median():.2f}) exceeds the term itself (at most 0.5), so its "
+      "contribution percentage should be read as indicative only. The convection, composition and degeneracy terms are "
+      "zero at the centre, so their single-layer sigma is uninformative; a full radial propagation is future work.")
+    w("")
+    w(f"![Figure 4.4]({figs['drivers']})")
+    w("")
+    w("Figure 4.4 - Mean relative contribution of each driver per star.")
+    w("")
+    w("Table 4.5 - Mean contribution per star, % (`tables/t4_05_driver_contribution_by_star.csv`)")
+    w("")
+    w(_md_table(t["t4_05_driver_contribution_by_star"], {c: ".1f" for c in t["t4_05_driver_contribution_by_star"].columns[1:]}
+                | {"initial_mass_msun": "g"}))
+    w("")
+    w("Table 4.6 - Mean contribution per evolutionary stage, % (`tables/t4_06_driver_contribution_by_stage.csv`)")
+    w("")
+    w(_md_table(t["t4_06_driver_contribution_by_stage"], {c: ".1f" for c in t["t4_06_driver_contribution_by_stage"].columns[1:]}))
+    w("")
+    w("Table 4.7 - Driver statistics (`tables/t4_07_driver_statistics.csv`)")
+    w("")
+    w(_md_table(t["t4_07_driver_statistics"], {"Mean contribution (%)": ".1f",
+                                               "Median sigma (1% input error, innermost layer)": ".2e"}))
+    w("")
+    for key, caption in (("pkg:driver_error_propagation", "Driver values with propagated uncertainty (evidence package)."),
+                         ("pkg:driver_delta_global_correlation", "Correlation of each driver with delta_global (evidence package)."),
+                         ("pkg:contribution_percentages", "Contribution percentages per snapshot (evidence package).")):
+        if key in figs:
+            w(f"![{caption}]({figs[key]})")
+            w("")
+            w(f"Figure - {caption}")
+            w("")
+
+    # ---- 4.3
+    w("## 4.3 Part 3 - Global comparison and anomaly screening")
+    w("")
+    w("The master residual delta_global = (n_observed - n_base) - sum <delta_n_i> was evaluated for every snapshot "
+      f"(n_base = 1.5 for {int((f['n_base']==1.5).sum())} snapshots and 3.0 for {int((f['n_base']==3.0).sum())}); a "
+      "snapshot is anomalous when |delta_global| > 5.")
+    w("")
+    w(f"### 4.3.1 Anomaly rate")
+    w("")
+    w(f"* **Eligible snapshots:** {a['eligible_snapshots']}; **anomalous:** {a['eligible_anomalies']}; "
+      f"**anomaly rate {_pct(a['anomaly_rate'])}**.")
+    if without.get("snapshots"):
+        w(f"* For comparison, the same subsample without the exclusions gives {without['anomalies']}/{without['snapshots']} "
+          f"({_pct(without['anomaly_rate'])}); {without.get('analysis_failures', 0)} further snapshot(s) could not be "
+          "analysed at all.")
+    w(f"* All {len(anomalies)} anomalies are **post-core-helium-burning** snapshots of the {anomaly_masses} Msun tracks; "
+      f"no pre-main-sequence, main-sequence or core-helium-burning snapshot is anomalous "
+      f"(max |delta_global| among the {len(early)} pre-MS/MS snapshots: {_f(early['delta_global'].abs().max(), 2)}).")
+    w(f"* Every anomaly has **delta_global < 0**: the five-driver model *over*-predicts the deviation "
+      f"(mean delta_n_theory {_f(anomalies['delta_n_theory'].mean(), 2)} vs observed {_f(anomalies['delta_n_observed'].mean(), 2)}), "
+      f"driven by the radiation-pressure term (mean delta_n_rad {_f(anomalies['delta_n_rad'].mean(), 2)} in anomalies). "
+      f"{int(anomalies['at_n_bound'].sum())} of the {len(anomalies)} anomalies also have n_global at the fitter bound.")
+    w("")
+    w("**Interpretation.** In this sample the screen flags giants whose structure lies outside the validity of the "
+      "five-driver corrections (and partly outside the fitter's n range), not stars with unexplained missing physics. "
+      "These are the expected failure modes of the method and should be reported as such; the screen correctly "
+      "returns *normal* for every main-sequence and pre-main-sequence model.")
+    w("")
+    w(f"![Figure 4.5]({figs['delta_global']})")
+    w("")
+    w("Figure 4.5 - delta_global for every eligible snapshot; dashed lines at +/-5.")
+    w("")
+    w("Table 4.8 - Global residual per star (`tables/t4_08_global_residual_by_star.csv`)")
+    w("")
+    w(_md_table(t["t4_08_global_residual_by_star"], {"initial_mass_msun": "g"}))
+    w("")
+    w("Table 4.9 - Anomalies per evolutionary stage (`tables/t4_09_anomaly_by_stage.csv`)")
+    w("")
+    w(_md_table(t["t4_09_anomaly_by_stage"]))
+    w("")
+    w("Table 4.10 - Anomalous snapshots (`tables/t4_10_anomalous_snapshots.csv`)")
+    w("")
+    w(_md_table(t["t4_10_anomalous_snapshots"], {"initial_mass_msun": "g", "age_gyr": ".3f"}))
+    w("")
+    w("### 4.3.2 Excluded snapshots")
+    w("")
+    w("Reported as their own line item, not part of the table or the rate above "
+      "(`tables/t4_11_excluded_snapshots.csv`):")
+    w("")
+    w("| Exclusion group | Count | Reason |")
+    w("| :--- | ---: | :--- |")
+    w(f"| Age > 14 Gyr | {age_ex['count']} | {age_ex['reason']} |")
+    w(f"| Piecewise fit success=False | {pw_ex['count']} | {pw_ex['reason']} |")
+    w("")
+    w("Per-track age exclusions: " + "; ".join(f"{k} {v}" for k, v in age_ex["per_track"].items() if v) + ".")
+    w("")
+    w("The full Section 4.3 table with a diagnostic reason for every snapshot is "
+      "`source_data/section_4_3_anomaly_screening.md`.")
+    w("")
+
+    # ---- 4.4
+    w("## 4.4 Part 4 - Physics-informed neural network")
+    w("")
+    cfg = (loto or {}).get("training_config", {})
+    w("### 4.4.1 Training")
+    w("")
+    w(f"The PINN (15-feature physics encoder, additive radial attention with {cfg.get('num_heads', 1)} head, decoupled "
+      "delta_n and profile heads) was trained with the Chapter 3 protocol: 70/15/15 split, batch 32, Adam lr 1e-3 with "
+      "weight decay 1e-4, learning rate halved every 50 epochs, early stopping after 20 stale epochs (max 300), "
+      "gradient clipping at 1.0, mixed precision on CUDA, physics-loss weight 0.01, seed 42.")
+    w("")
+    w(_md_table(t["t4_12_pinn_training"], {"Best validation loss": ".5f", "Test loss": ".5f"}))
+    w("")
+    if "training" in figs:
+        w(f"![Figure 4.6]({figs['training']})")
+        w("")
+        w("Figure 4.6 - Training history of the final checkpoint.")
+        w("")
+    w("Losses are MSE of the sign-log-transformed delta_n plus MSE of the normalised profiles.")
+    w("")
+    if loto:
+        lt = pd.DataFrame(loto["folds"])
+        inner = lt[(lt["held_out_initial_mass_msun"] >= 1.5) & (lt["held_out_initial_mass_msun"] <= 3.0)]
+        w("### 4.4.2 Generalisation to unseen stars (leave-one-track-out)")
+        w("")
+        w("The random split above places neighbouring snapshots of every star in both training and test, so its test "
+          "loss measures interpolation within known stars. To test generalisation, every snapshot of one star was held "
+          "out, the model was trained on the other eight stars (early stopping on 15% of the training stars only) and "
+          "evaluated on the held-out star. Baseline: random-split test loss "
+          f"{_f(loto['baseline_random_split']['test_loss'], 5)} with the same code and configuration.")
+        w("")
+        w(f"* Inside the densely sampled 1.5-3 Msun range the held-out loss is "
+          f"{_f(inner['held_out_to_random_split_ratio'].min(), 2)}-{_f(inner['held_out_to_random_split_ratio'].max(), 2)}x "
+          "the baseline: the model **does** generalise to an unseen star there.")
+        w(f"* It degrades towards the edges: "
+          + "; ".join(f"{r.held_out_initial_mass_msun:g} Msun {r.held_out_to_random_split_ratio:.1f}x"
+                      for r in lt[(lt.held_out_initial_mass_msun < 1.5) | (lt.held_out_initial_mass_msun > 3.0)].itertuples())
+          + ". The 0.8 and 1.0 Msun stars contribute only 12 and 8 snapshots, so the model has almost no low-mass "
+          "training data and these folds are also statistically noisy.")
+        w(f"* {loto['folds_worse_than_random_split']} of {len(lt)} held-out stars are worse than the random-split "
+          f"baseline (mean held-out loss {_f(loto['held_out_loss_mean'], 4)}, median {_f(loto['held_out_loss_median'], 4)}). "
+          "**The random-split test loss therefore overstates generalisation; a claim that the PINN generalises to "
+          "unseen stars is supported only for 1.5-3 Msun.**")
+        w("")
+        if "loto" in figs:
+            w(f"![Figure 4.7]({figs['loto']})")
+            w("")
+            w("Figure 4.7 - Held-out loss relative to the random-split test loss (log scale).")
+            w("")
+        w("Table 4.11 - Leave-one-track-out results (`tables/t4_13_leave_one_track_out.csv`)")
+        w("")
+        w(_md_table(t["t4_13_leave_one_track_out"], {"held_out_initial_mass_msun": "g", "held_out_loss": ".5f",
+                                                     "held_out_delta_n_mse": ".5f", "held_out_profile_mse": ".5f",
+                                                     "held_out_to_random_split_ratio": ".2f"}))
+        w("")
+    if d["heads"]:
+        h = d["heads"]
+        pair = next(iter(h["paired_comparison"].values()))
+        s = h["summary"]
+        w("### 4.4.3 Number of attention heads")
+        w("")
+        w(f"Chapter 3 specifies a multi-head attention layer. With the same configuration and five seeds (same seed = "
+          f"same split), 1 head gave test loss {_f(s['1']['test_loss']['mean'], 4)} +/- {_f(s['1']['test_loss']['std'], 4)} "
+          f"and 4 heads {_f(s['4']['test_loss']['mean'], 4)} +/- {_f(s['4']['test_loss']['std'], 4)}; paired by seed, "
+          f"4 heads were better on {pair['seeds_where_more_heads_is_better']}/{len(pair['seeds'])} seeds, mean "
+          f"difference {pair['mean_test_loss_difference']:+.4f}, paired t-test p = {pair['paired_t_p_value']:.2f}. "
+          "There is no significant benefit from more heads, so the final model uses one head; the layer supports "
+          "any head count (`num_heads` in `configs/pinn_training.json`).")
+        w("")
+        if "heads" in figs:
+            w(f"![Figure 4.8]({figs['heads']})")
+            w("")
+            w("Figure 4.8 - Test loss per seed for 1 and 4 heads; grey lines join runs with the same split.")
+            w("")
+        w(_md_table(t["t4_14_attention_heads"], {c: ".5f" for c in t["t4_14_attention_heads"].columns[1:]} | {"seed": "g"}))
+        w("")
+
+    # ---- 4.5
+    ms = ext["model_s"]
+    kl = ext["kepler_legacy"]
+    w("## 4.5 External validation")
+    w("")
+    w("Following Chapter 3, the computed results were compared with the Standard Solar Model and with asteroseismic "
+      "benchmark stars using `stellar_analyzer.core.external_validation` (Table 4.12).")
+    w("")
+    w(f"* **Model S** vs the 1.0 Msun MESA-Web snapshot at {ms['computed_age_gyr']:.2f} Gyr: "
+      f"delta_n = {ms['delta_n']:+.3f} (n_global {ms['reference_n_global'] + ms['delta_n']:.2f} vs "
+      f"{ms['reference_n_global']:.2f} for Model S with the same fitter); density-profile RMS {_pct(ms['rms'])}; "
+      f"PSI = {ms['psi']:.3f}; central-pressure error {_pct(ms['central_value_error'])}. The density profiles agree "
+      "closely (Figure 4.9) but delta_n exceeds the 0.25 consistency threshold, so the check is reported as "
+      "**not consistent**. Part of the index difference likely comes from fitting n to the coarse 47-point Model S "
+      "sample versus the 500-point MESA grid; this is a limitation of the bundled reference, not a fixed result.")
+    w(f"* **Kepler LEGACY** (Silva Aguirre et al. 2017): {kl['consistent']} of {kl['stars']} benchmark stars "
+      f"consistent; mean |fractional mass offset| {_pct(kl['mean_abs_mass_offset'])}, mean combined mass/age RMS "
+      f"{_pct(kl['mean_rms'])}. The catalogue has no internal profiles, so this is a fundamental-parameter check "
+      "(mass, age) against the nearest-mass track (1.5 Msun) at the nearest age, limited by the coarse age sampling "
+      "of that track.")
+    w(f"* **PSI status:** {ext['psi_status']}")
+    w("")
+    if "model_s" in figs:
+        w(f"![Figure 4.9]({figs['model_s']})")
+        w("")
+        w("Figure 4.9 - Density profile of the solar-age MESA-Web model and Model S.")
+        w("")
+    w("Table 4.12 - External validation (`tables/t4_15_external_validation.csv`)")
+    w("")
+    w(_md_table(t["t4_15_external_validation"][["benchmark_id", "computed_track", "computed_profile_number",
+                                                "computed_age_gyr", "delta_n", "rms", "psi", "central_value_error",
+                                                "consistent"]],
+                {"computed_age_gyr": ".2f"}))
+    w("")
+    w("For Kepler rows, delta_n is the fractional mass offset and central_value_error the fractional age offset.")
+    w("")
+
+    # ---- 4.6 summary
+    w("## 4.6 Summary against the objectives")
+    w("")
+    w("| Objective | Result |")
+    w("| :--- | :--- |")
+    w(f"| 2.1 Quantify the polytropic deviation | n_global {_f(f['n_global'].min(), 2)}-{_f(f['n_global'].max(), 2)} "
+      f"with bootstrap sigma_n ~ {_f(f['sigma_n'].median(), 3)}; strong, systematic dependence on evolutionary stage and "
+      "mass; no single n fits a star (local and piecewise indices). |")
+    w(f"| 2.2 Identify the physical drivers | Radiation pressure ({mean_contrib['delta_n_rad']:.0f}%) and convection "
+      f"({mean_contrib['delta_n_conv']:.0f}%) dominate on average: convection before the main sequence, nuclear "
+      f"concentration on it, radiation pressure after it (growing with mass); composition gradient is negligible. Anomaly screen: {_pct(a['anomaly_rate'])} "
+      "anomalous, all evolved giants outside the drivers' validity. |")
+    if loto:
+        w(f"| 2.3 Computational package | CLI + evidence package; PINN test loss {_f(m['test_loss'], 5)} (random split), "
+          "generalises to unseen stars only within 1.5-3 Msun (LOTO). |")
+    w("")
+
+    # ---- 4.7 limitations
+    w("## 4.7 Limitations and open items (state these in the thesis)")
+    w("")
+    w(f"1. **Sample scope.** {n_stars} MESA-Web stars, 0.8-5 Msun, Z = 0.02 only; not 0.1-10 Msun and not the "
+      ">50,000-model MIST/BaSTI grid described in Chapter 1. The scope statement must be narrowed to match.")
+    w(f"2. **Fitter bound.** {len(at_bound)} evolved snapshots hit n_global = 8 (unconstrained).")
+    w("3. **Piecewise vs global chi^2** are not computed on the same quantity (Section 4.1.3).")
+    w(f"4. **Hydrostatic check:** {len(f) - hydro_pass} of {len(f)} regridded profiles fail the 5% criterion.")
+    w("5. **Anomalies** are all evolved giants where the driver model over-predicts the deviation; no candidate with "
+      "unexplained physics was found in this sample.")
+    w("6. **PINN generalisation** is limited to 1.5-3 Msun; low-mass stars are under-sampled (12 and 8 snapshots).")
+    w("7. **PSI** is an operational definition, not a formula from the literature.")
+    w("8. **Model S reference** is a 47-point sample; delta_n vs Model S exceeds the consistency threshold.")
+    w("9. **PostgreSQL storage** is implemented and unit-tested, but its integration tests have not yet run against a "
+      "live database.")
+    w("")
+    w("## Files in this folder")
+    w("")
+    w("* `tables/` - every table above as CSV.")
+    w("* `figures/` - every figure above (300 dpi PNG); `pkg_*` figures come from the evidence package.")
+    w("* `source_data/` - copies of the evidence files the numbers are read from (see `source_data/INDEX.md`).")
+    return "\n".join(lines) + "\n"
+
+
+SOURCE_FILES = [
+    (P1 / "global_fits.csv", "Global n fits per snapshot"),
+    (P1 / "piecewise_fits.csv", "Piecewise fits per snapshot"),
+    (P1 / "internal_consistency.csv", "Global vs local n, chi^2 comparison"),
+    (P1 / "local_indices.csv", "n_local(r) for every snapshot (500 points each)"),
+    (P1 / "local_n_error_propagation.csv", "n_local with propagated uncertainty"),
+    (P1 / "bootstrap_protocol.json", "Bootstrap sigma_n per snapshot (1000 resamples)"),
+    (P1 / "global_parameters.csv", "Mass, radius, Teff, L, age, stage per snapshot"),
+    (P1 / "quality_checks.csv", "Preprocessing / hydrostatic checks"),
+    (P1 / "source_manifest.csv", "Provenance and SHA-256 of every raw profile"),
+    (P2 / "deviation_summary.csv", "Mass-weighted delta_n_i per snapshot"),
+    (P2 / "driver_error_propagation.csv", "Driver uncertainties (1% input error)"),
+    (P2 / "radiation_error_propagation.csv", "Radiation-term error propagation"),
+    (P3 / "global_residuals.csv", "delta_global per snapshot"),
+    (P3 / "contribution_percentages.csv", "f_i per driver per snapshot"),
+    (P3 / "anomaly_screening.csv", "Classification per snapshot"),
+    (P3 / "anomaly_rate_summary.json", "Anomaly rate and exclusion counts"),
+    (P3 / "excluded_snapshots.csv", "Excluded snapshots with reasons"),
+    (P3 / "section_4_3_anomaly_screening.md", "Full Section 4.3 text and table"),
+    (P4 / "machine_learning" / "training_readiness.json", "PINN metrics, LOTO, attention comparison"),
+    (P4 / "validation" / "external_validation.csv", "Model S / Kepler LEGACY comparison"),
+    (P4 / "validation" / "external_validation_summary.json", "External validation summary and PSI status"),
+    (P4 / "validation" / "validation_summary.json", "Validation summary"),
+    (ROOT / "outputs" / "leave_one_track_out" / "results.json", "Leave-one-track-out raw results"),
+    (ROOT / "outputs" / "attention_heads_comparison" / "results.json", "Attention-head comparison raw results"),
+    (ROOT / "data" / "raw" / "mesa_web_jobs_manifest.csv", "MESA-Web jobs, masses, duplicates"),
+    (ROOT / "data" / "reference" / "model_s_profile.csv", "Model S reference sample"),
+    (ROOT / "data" / "reference" / "kepler_legacy_sample.csv", "Kepler LEGACY reference sample"),
+    (ROOT / "configs" / "pinn_training.json", "PINN training configuration"),
+    (ROOT / "models" / "README.md", "Checkpoint description"),
+]
+
+
+def main() -> None:
+    if OUT.exists():
+        resolved = OUT.resolve()
+        if resolved.parent != ROOT.resolve() or resolved.name != "chapter4_results":
+            raise ValueError(f"Refusing to replace unexpected directory: {resolved}")
+        shutil.rmtree(resolved)
+    for folder in (TABLES, FIGURES, SOURCE):
+        folder.mkdir(parents=True)
+
+    data = load()
+    tables = build_tables(data)
+    for name, frame in tables.items():
+        frame.to_csv(TABLES / f"{name}.csv", index=False)
+    figures = build_figures(data)
+
+    index = ["# Source data", "", "Copies of the evidence files the Chapter 4 numbers are read from.", "",
+             "| File | Origin | Content |", "| :--- | :--- | :--- |"]
+    for path, description in SOURCE_FILES:
+        if path.is_file():
+            target = SOURCE / path.name
+            if target.exists():
+                target = SOURCE / f"{path.parent.name}_{path.name}"
+            shutil.copy2(path, target)
+            index.append(f"| `{target.name}` | `{path.relative_to(ROOT).as_posix()}` | {description} |")
+    index += ["", "Not copied (large): `paper_report_data/02_part2_physical_deviations/radial_deviation_profiles.csv` "
+              "(driver profiles, 500 points x every snapshot) and the per-snapshot radial profiles in "
+              "`paper_report_data/01_part1_polytropic_indices/profiles/`."]
+    (SOURCE / "INDEX.md").write_text("\n".join(index) + "\n", encoding="utf-8")
+
+    (OUT / "chapter4_results_report.md").write_text(build_report(data, tables, figures), encoding="utf-8")
+    (OUT / "README.md").write_text(
+        "# Chapter 4 results\n\n"
+        "* `chapter4_results_report.md` - the results chapter (all numbers, tables, figures, limitations).\n"
+        "* `tables/` - CSV of every table. `figures/` - every figure. `source_data/` - the evidence it is built from.\n\n"
+        "Regenerate (after `scripts/build_paper_report_data.py`):\n\n"
+        "```powershell\n.venv\\Scripts\\python.exe scripts\\build_chapter4_results.py\n```\n",
+        encoding="utf-8")
+    print(OUT)
+
+
+if __name__ == "__main__":
+    main()

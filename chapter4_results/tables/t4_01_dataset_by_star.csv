@@ -1,0 +1,10 @@
+Initial mass (Msun),MESA-Web jobs used,Duplicate jobs dropped,Final mass (Msun),Snapshots in evidence package,Stages covered,Age range (Gyr)
+0.8,"07072672332, 08042672988",07072672334,0.5477,11,"pre-main-sequence, main-sequence",<0.001 to 13.7
+1,03242664908,-,0.9999,8,"pre-main-sequence, main-sequence",<0.001 to 4.6
+1.2,08042672990,-,0.5746,8,"pre-main-sequence, post-main-sequence, core-helium-burning, post-core-helium-burning",<0.001 to 6.43
+1.5,08042672992,-,1.205,8,"pre-main-sequence, post-main-sequence, core-helium-burning, post-core-helium-burning",<0.001 to 2.98
+1.8,08042672994,-,1.7172,8,"pre-main-sequence, post-main-sequence, core-helium-burning, post-core-helium-burning",<0.001 to 1.65
+2,08042672996,-,1.9013,8,"pre-main-sequence, post-main-sequence, core-helium-burning, post-core-helium-burning",<0.001 to 1.22
+3,08042672998,-,2.8841,8,"pre-main-sequence, post-core-helium-burning",<0.001 to 0.451
+4,08042673000,-,0.7772,8,"pre-main-sequence, post-core-helium-burning",<0.001 to 0.193
+5,07232672690,08042673002,0.8933,8,"pre-main-sequence, post-core-helium-burning",<0.001 to 0.106

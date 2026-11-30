@@ -1,0 +1,3 @@
+exclusion_group,track_id,star_profile_id,count,oldest_excluded_age_gyr,reason
+age_over_14_gyr,MESA-Web_Job_07072672332,,497,43.99402015114875,"star_age > 14 Gyr, i.e. older than the universe (about 13.8 Gyr), so the snapshot cannot correspond to an observable star. MESA-Web keeps evolving low-mass tracks past this age (the 0.8 Msun tracks spend most of their snapshots there). The pipeline rejects these ages."
+age_over_14_gyr,MESA-Web_Job_08042672988,,296,43.99402015114875,"star_age > 14 Gyr, i.e. older than the universe (about 13.8 Gyr), so the snapshot cannot correspond to an observable star. MESA-Web keeps evolving low-mass tracks past this age (the 0.8 Msun tracks spend most of their snapshots there). The pipeline rejects these ages."

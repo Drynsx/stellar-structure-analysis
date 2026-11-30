@@ -146,3 +146,16 @@ def test_multitrack_gate_requires_real_coverage_and_provenance():
             })
     assert assess_multitrack_manifest(rows)["ready"] is True
     assert assess_multitrack_manifest(rows[:3])["ready"] is False
+
+
+def test_chapter4_report_matches_evidence_package():
+    chapter4 = ROOT / "chapter4_results"
+    report = (chapter4 / "chapter4_results_report.md").read_text(encoding="utf-8")
+    summary = json.loads((REPORT / "03_part3_global_comparison" / "anomaly_rate_summary.json").read_text(encoding="utf-8"))
+    readiness = json.loads((REPORT / "04_part4_computational_implementation" / "machine_learning" /
+                            "training_readiness.json").read_text(encoding="utf-8"))
+    assert f"**anomaly rate {100 * summary['anomaly_rate']:.1f}%**" in report
+    assert f"{readiness['metrics']['test_loss']:.5f}" in report
+    assert "operational definition, not from a cited formula" in report
+    for image in __import__("re").findall(r"\]\((figures/[^)]+)\)", report):
+        assert (chapter4 / image).is_file(), image
