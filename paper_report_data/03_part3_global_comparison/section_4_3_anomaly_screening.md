@@ -86,6 +86,20 @@ where \(n_{observed}\) is the fitted global polytropic index, \(n_{base}\) is th
 | mesa_model_j09_7050_profile_148 | \(2.736\,M_\odot\) | 0.193 Gyr | 4.042 | -6.703 | Anomaly | The residual \(\delta_{global}=-6.703\) exceeds the \(|\delta_{global}|>5.0\) screening threshold, suggesting unresolved physics such as rotation, magnetism, tides, or another driver not included in the five-term model. |
 | mesa_model_j09_8300_profile_173 | \(0.777\,M_\odot\) | 0.193 Gyr | 7.041 | -15.475 | Anomaly | The residual \(\delta_{global}=-15.475\) exceeds the \(|\delta_{global}|>5.0\) screening threshold, suggesting unresolved physics such as rotation, magnetism, tides, or another driver not included in the five-term model. |
 
+Over the 75 eligible snapshots in the table above, 13 are classified as anomalous and 62 as normal, an anomaly rate of 17.3% under \(|\delta_{global}|>5.0\). The rate is computed only over snapshots that belong to neither exclusion group listed below. For comparison, applying the same per-track subsample without either exclusion gives 15 anomalies in 79 snapshots (19.0%); 1 of those snapshots could not be analysed at all.
+
+#### Excluded snapshots
+
+These snapshots are reported here as their own line item and are not part of the table or the anomaly rate above.
+
+| Exclusion group | Count | Reason |
+| :--- | :---: | :--- |
+| Age > 14 Gyr | 793 | star_age > 14 Gyr, i.e. older than the universe (about 13.8 Gyr), so the snapshot cannot correspond to an observable star. MESA-Web keeps evolving low-mass tracks past this age (the 0.8 Msun tracks spend most of their snapshots there). The pipeline rejects these ages. |
+| Piecewise fit success=False | 0 | Piecewise fit flagged success=False: the SLSQP optimizer stopped at its iteration limit although the continuity constraint was met. The fit is retained in the Part 1 tables but the snapshot is not counted in the anomaly rate. |
+
+Age-excluded snapshots per track (counted over every snapshot of the track, before the per-track subsample): MESA-Web_Job_07072672332 (0.8 \(M_\odot\)): 497 of 500; MESA-Web_Job_08042672988 (0.8 \(M_\odot\)): 296 of 305.
+No analysed snapshot had a piecewise fit flagged success=False.
+
 The current repository evidence contains 75 imported MESA-Web snapshots from 10 evolutionary tracks (initial masses 0.8-5 \(M_\odot\)). All target masses of the multitrack design are covered.
 
 This screening demonstrates the purpose of the anomaly score: to find the needle in the haystack. Most stars can be structurally unusual during early evolution or near the surface, but they are still normal when the five physical drivers explain the deviation. A true candidate anomaly would appear only as a profile with a large \(|\delta_{global}|\), meaning that known thermodynamic and structural corrections are insufficient. Future work will apply the same pipeline to the proposed full MIST grid of approximately 50,000 stellar models to isolate the small fraction of stars, potentially around 1%, whose residuals suggest missing physics such as magnetic fields, rapid rotation, binary tides, or other effects not yet included in the present driver model.

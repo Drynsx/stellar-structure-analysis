@@ -17,7 +17,10 @@ Important interpretation notes:
 - The PINN checkpoint metrics in `machine_learning/training_readiness.json` are read from the
   saved checkpoint (train/validation/test = 1126/241/241 snapshots); nothing is re-derived or synthesized.
 - Hydrostatic failures are retained as findings rather than silently removed.
-- Snapshots older than 14 Gyr (white-dwarf cooling phases of low-mass tracks)
-  are excluded, matching the pipeline's age validation.
+- Snapshots older than 14 Gyr (older than the universe; mostly the 0.8 Msun
+  tracks, which MESA-Web keeps evolving past that age) and snapshots whose piecewise fit is flagged success=False are excluded from
+  the Section 4.3 anomaly rate. Both groups are reported as their own line item
+  (count + reason) in `03_part3_global_comparison/excluded_snapshots.csv` and
+  `anomaly_rate_summary.json`, never dropped silently.
 - Radiation uncertainty uses a recorded 1% input-error assumption. Seeded
   bootstrap summaries record completion and successful-fit rates per profile.

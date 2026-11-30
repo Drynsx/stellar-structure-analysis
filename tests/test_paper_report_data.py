@@ -49,6 +49,63 @@ def test_paper_report_data_is_complete_and_consistent():
         assert np.isfinite(readiness["metrics"]["test_loss"])
 
 
+def _load_build_script():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("build_paper_report_data", ROOT / "scripts" / "build_paper_report_data.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_anomaly_rate_excludes_both_groups_and_reports_them_separately():
+    build = _load_build_script()
+    rows = [
+        {"star_profile_id": "a", "classification": "Anomaly", "piecewise_success": True},
+        {"star_profile_id": "b", "classification": "Normal", "piecewise_success": True},
+        {"star_profile_id": "c", "classification": "Normal", "piecewise_success": True},
+        {"star_profile_id": "d", "classification": "Normal", "piecewise_success": True},
+        # Anomalous but excluded: must not count towards the rate.
+        {"star_profile_id": "e", "classification": "Anomaly", "piecewise_success": False},
+    ]
+    age_exclusions = [{"track_id": "t1", "count": 7}, {"track_id": "t2", "count": 0}]
+    summary = build.summarize_anomaly_screening(rows, age_exclusions)
+
+    assert summary["eligible_snapshots"] == 4
+    assert summary["eligible_anomalies"] == 1
+    assert summary["anomaly_rate"] == 0.25
+    # Counting the excluded snapshot would have given 2/5 -- the rule must change the number.
+    assert summary["anomaly_rate"] != 2 / 5
+    excluded = summary["excluded"]
+    assert excluded["piecewise_success_false"]["count"] == 1
+    assert excluded["piecewise_success_false"]["star_profile_ids"] == ["e"]
+    assert excluded["age_over_14_gyr"]["count"] == 7
+    assert excluded["age_over_14_gyr"]["per_track"] == {"t1": 7, "t2": 0}
+    assert excluded["age_over_14_gyr"]["reason"] and excluded["piecewise_success_false"]["reason"]
+
+
+def test_generated_report_has_excluded_snapshot_section_consistent_with_csv():
+    part3 = REPORT / "03_part3_global_comparison"
+    screening = pd.read_csv(part3 / "anomaly_screening.csv")
+    excluded = pd.read_csv(part3 / "excluded_snapshots.csv")
+    summary = json.loads((part3 / "anomaly_rate_summary.json").read_text(encoding="utf-8"))
+    markdown = (part3 / "section_4_3_anomaly_screening.md").read_text(encoding="utf-8")
+
+    eligible = screening[screening["included_in_anomaly_rate"]]
+    assert summary["eligible_snapshots"] == len(eligible)
+    assert summary["eligible_anomalies"] == int((eligible["classification"] == "Anomaly").sum())
+    assert (screening.loc[~screening["included_in_anomaly_rate"], "piecewise_success"] == False).all()  # noqa: E712
+    assert summary["excluded"]["piecewise_success_false"]["count"] == int((~screening["piecewise_success"]).sum())
+    age_rows = excluded[excluded["exclusion_group"] == "age_over_14_gyr"]
+    assert summary["excluded"]["age_over_14_gyr"]["count"] == int(age_rows["count"].sum())
+
+    assert "#### Excluded snapshots" in markdown
+    table = markdown.split("#### Excluded snapshots")[0]
+    for star_id in screening.loc[~screening["included_in_anomaly_rate"], "star_profile_id"]:
+        assert star_id not in table  # excluded snapshots stay out of the main table
+    assert f"| {summary['excluded']['age_over_14_gyr']['count']} |" in markdown
+
+
 def test_paper_report_manifest_hashes_match():
     manifest = pd.read_csv(REPORT / "MANIFEST.csv")
     for row in manifest.itertuples(index=False):

@@ -1,5 +1,21 @@
 {
   "profiles_processed": 75,
+  "anomaly_screening": {
+    "eligible_snapshots": 75,
+    "eligible_anomalies": 13,
+    "anomaly_rate": 0.17333333333333334,
+    "without_exclusions": {
+      "description": "same per-track evenly spaced subsample, without the 14 Gyr age cut and including piecewise success=False fits",
+      "snapshots": 79,
+      "anomalies": 15,
+      "anomaly_rate": 0.189873417721519,
+      "analysis_failures": 1
+    },
+    "excluded_counts": {
+      "age_over_14_gyr": 793,
+      "piecewise_success_false": 0
+    }
+  },
   "all_profiles_have_500_points": true,
   "all_radii_monotonic": true,
   "all_scalar_profiles_positive": true,

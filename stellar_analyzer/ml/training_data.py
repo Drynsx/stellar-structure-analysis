@@ -78,7 +78,7 @@ def prepare_mesa_datasets(
         for snapshot in snapshots:
             model = load_mesa_web_job(job, snapshot["profile_number"])
             # Some MESA-Web tracks evolve far past the age of the universe
-            # (white-dwarf cooling at tens of Gyr). The pipeline rejects
+            # (the 0.8 Msun tracks reach tens of Gyr). The pipeline rejects
             # age > 14 Gyr, matching scripts/build_paper_report_data.py.
             age_gyr = float(model.metadata.get("star_age", 0.0)) / 1e9
             if not 0.0 <= age_gyr <= 14.0:

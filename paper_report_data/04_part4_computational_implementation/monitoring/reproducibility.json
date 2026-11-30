@@ -14,5 +14,12 @@
   ],
   "deterministic_steps": "Steps 1-5 and 8-10",
   "stochastic_step": "Step 7 bootstrap; random seed must be recorded when run",
-  "generated_file_count": 98
+  "max_snapshots_per_job": 8,
+  "bootstrap_resamples": 1000,
+  "bootstrap_seed": 42,
+  "excluded_duplicate_tracks": {
+    "MESA-Web_Job_07072672334": "MESA-Web_Job_07072672332",
+    "MESA-Web_Job_08042673002": "MESA-Web_Job_07232672690"
+  },
+  "generated_file_count": 100
 }
