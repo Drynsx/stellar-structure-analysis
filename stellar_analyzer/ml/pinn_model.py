@@ -247,8 +247,18 @@ def _evaluate(model, loader, device, mse):
     return float(np.mean(losses))
 
 
-def train_pinn(dataset, config: TrainingConfig | None = None, model: StellarPINN | None = None) -> dict:
-    """Train, validate, test, and save a metadata-rich checkpoint."""
+def train_pinn(
+    dataset,
+    config: TrainingConfig | None = None,
+    model: StellarPINN | None = None,
+    split_indices: tuple[list[int], list[int], list[int]] | None = None,
+) -> dict:
+    """Train, validate, test, and save a metadata-rich checkpoint.
+
+    ``split_indices`` optionally gives explicit (train, validation, test) sample
+    indices, e.g. a held-out stellar track; by default a seeded random 70/15/15
+    per-snapshot split is used.
+    """
 
     _require_torch()
     config = config or TrainingConfig()
@@ -260,7 +270,17 @@ def train_pinn(dataset, config: TrainingConfig | None = None, model: StellarPINN
     device = torch.device("cuda" if config.device == "auto" and torch.cuda.is_available() else
                           "cpu" if config.device == "auto" else config.device)
     model = (model or StellarPINN(num_heads=config.num_heads)).to(device)
-    train_set, val_set, test_set = _split_dataset(dataset, config.seed)
+    if split_indices is None:
+        train_set, val_set, test_set = _split_dataset(dataset, config.seed)
+        split_method = "random per-snapshot 70/15/15 (seeded)"
+    else:
+        train_idx, val_idx, test_idx = (list(map(int, part)) for part in split_indices)
+        if not (train_idx and val_idx and test_idx):
+            raise ValueError("Explicit splits need at least one train, validation and test sample")
+        if set(train_idx) & set(test_idx) or set(val_idx) & set(test_idx):
+            raise ValueError("Explicit splits must not share samples with the test set")
+        train_set, val_set, test_set = Subset(dataset, train_idx), Subset(dataset, val_idx), Subset(dataset, test_idx)
+        split_method = "explicit indices"
     train_loader = DataLoader(train_set, batch_size=min(config.batch_size, len(train_set)), shuffle=True)
     val_loader = DataLoader(val_set, batch_size=len(val_set))
     test_loader = DataLoader(test_set, batch_size=len(test_set))
@@ -305,7 +325,8 @@ def train_pinn(dataset, config: TrainingConfig | None = None, model: StellarPINN
     model.to(device)
     test_loss = _evaluate(model, test_loader, device, mse)
     metrics = {"best_validation_loss": best_loss, "test_loss": test_loss, "epochs_ran": len(history),
-               "split_sizes": {"train": len(train_set), "validation": len(val_set), "test": len(test_set)}}
+               "split_sizes": {"train": len(train_set), "validation": len(val_set), "test": len(test_set)},
+               "split_method": split_method}
     output = Path(config.output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     torch.save({"format_version": 1, "state_dict": best_state, "architecture": model.architecture,

@@ -23,3 +23,4 @@ data/raw/MESA-Web_Job_*/
 !data/raw/MESA-Web_Job_03242664908/
 mesa_data/
 .pytest-tmp*/
+outputs/**/*.pt
