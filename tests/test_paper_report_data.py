@@ -27,10 +27,15 @@ def test_paper_report_data_is_complete_and_consistent():
     n_profiles = len(sources)
     assert n_profiles >= 8
     assert len(parameters) == len(residuals) == n_profiles
-    assert len(anomaly_screening) == len(residuals)
+    # Every analysed Part 1-3 snapshot is screened; the CSV additionally keeps the
+    # >14 Gyr snapshots (not in the Part 1-3 tables) as excluded rows.
+    in_tables = anomaly_screening["star_profile_id"].isin(residuals["star_id"])
+    assert in_tables.sum() == len(residuals)
+    assert anomaly_screening.loc[~in_tables, "exclusion_reason"].eq("age_gt_14Gyr").all()
     assert residuals["anomaly_threshold"].eq(5.0).all()
-    expected = np.where(residuals["delta_global"].abs() > 5.0, "Anomaly", "Normal")
-    assert (anomaly_screening["classification"].to_numpy() == expected).all()
+    merged = residuals.merge(anomaly_screening, left_on="star_id", right_on="star_profile_id")
+    expected = np.where(merged["delta_global_x"].abs() > 5.0, "Anomaly", "Normal")
+    assert (merged["classification"].to_numpy() == expected).all()
     assert (part3 / "section_4_3_anomaly_screening.md").read_text(encoding="utf-8").startswith(
         "### 4.3 Anomaly Screening and Candidate Identification"
     )
@@ -58,30 +63,90 @@ def _load_build_script():
     return module
 
 
-def test_anomaly_rate_excludes_both_groups_and_reports_them_separately():
-    build = _load_build_script()
-    rows = [
-        {"star_profile_id": "a", "classification": "Anomaly", "piecewise_success": True},
-        {"star_profile_id": "b", "classification": "Normal", "piecewise_success": True},
-        {"star_profile_id": "c", "classification": "Normal", "piecewise_success": True},
-        {"star_profile_id": "d", "classification": "Normal", "piecewise_success": True},
-        # Anomalous but excluded: must not count towards the rate.
-        {"star_profile_id": "e", "classification": "Anomaly", "piecewise_success": False},
+def _synthetic_screening_rows():
+    # normal, anomalous, late-stage only, stuck-at-limit only, and one in both groups
+    return [
+        {"star_profile_id": "normal", "track_id": "t1", "mass_msun": 1.0, "age_gyr": 4.6, "n_global": 3.0,
+         "delta_global": 0.4, "classification": "Normal", "piecewise_success": True, "diagnostic_reason": "ok",
+         "_order": (0, 1)},
+        {"star_profile_id": "anomalous", "track_id": "t1", "mass_msun": 1.0, "age_gyr": 9.0, "n_global": 6.0,
+         "delta_global": -7.0, "classification": "Anomaly", "piecewise_success": True, "diagnostic_reason": "big",
+         "_order": (0, 2)},
+        {"star_profile_id": "late_only", "track_id": "t2", "mass_msun": 0.8, "age_gyr": 20.0, "n_global": 7.0,
+         "delta_global": -9.0, "classification": "Anomaly", "piecewise_success": True, "diagnostic_reason": "",
+         "_order": (1, 3)},
+        {"star_profile_id": "stuck_only", "track_id": "t2", "mass_msun": 0.8, "age_gyr": 12.0, "n_global": 6.5,
+         "delta_global": 8.0, "classification": "Anomaly", "piecewise_success": False, "diagnostic_reason": "",
+         "_order": (1, 1)},
+        {"star_profile_id": "late_and_stuck", "track_id": "t2", "mass_msun": 0.8, "age_gyr": 30.0, "n_global": 2.0,
+         "delta_global": 0.1, "classification": "Normal", "piecewise_success": False, "diagnostic_reason": "",
+         "_order": (1, 4)},
     ]
-    age_exclusions = [{"track_id": "t1", "count": 7}, {"track_id": "t2", "count": 0}]
-    summary = build.summarize_anomaly_screening(rows, age_exclusions)
 
-    assert summary["eligible_snapshots"] == 4
+
+def test_anomaly_rate_uses_reduced_denominator_and_counts_overlap_once_under_age():
+    build = _load_build_script()
+    rows = _synthetic_screening_rows()
+    reasons = {row["star_profile_id"]: build.exclusion_reason(row["age_gyr"], row["piecewise_success"]) for row in rows}
+    assert reasons == {"normal": "none", "anomalous": "none", "late_only": "age_gt_14Gyr",
+                       "stuck_only": "piecewise_not_converged", "late_and_stuck": "age_gt_14Gyr"}
+
+    summary = build.summarize_anomaly_screening(rows)
+    rec = summary["reconciliation"]
+    assert (rec["n_total"], rec["n_main"], rec["n_late"], rec["n_stuck"]) == (5, 2, 2, 1)
+    assert rec["n_total"] == rec["n_main"] + rec["n_late"] + rec["n_stuck"] and rec["balanced"]
+    # The overlap snapshot is counted once, under age.
+    assert rec["overlap_star_profile_ids"] == ["late_and_stuck"]
+    assert summary["excluded"]["age_over_14_gyr"]["star_profile_ids"] == ["late_only", "late_and_stuck"]
+    assert summary["excluded"]["piecewise_success_false"]["star_profile_ids"] == ["stuck_only"]
+    # Main-table rate: anomalies / (N_total - N_late - N_stuck) = 1 / (5 - 2 - 1).
     assert summary["eligible_anomalies"] == 1
-    assert summary["anomaly_rate"] == 0.25
-    # Counting the excluded snapshot would have given 2/5 -- the rule must change the number.
-    assert summary["anomaly_rate"] != 2 / 5
-    excluded = summary["excluded"]
-    assert excluded["piecewise_success_false"]["count"] == 1
-    assert excluded["piecewise_success_false"]["star_profile_ids"] == ["e"]
-    assert excluded["age_over_14_gyr"]["count"] == 7
-    assert excluded["age_over_14_gyr"]["per_track"] == {"t1": 7, "t2": 0}
-    assert excluded["age_over_14_gyr"]["reason"] and excluded["piecewise_success_false"]["reason"]
+    assert summary["anomaly_rate"] == 1 / (5 - 2 - 1)
+    # Sensitivity: no exclusion gives 3/5, so the rule changes the number.
+    assert summary["without_exclusions"]["anomaly_rate"] == 3 / 5
+    assert summary["anomaly_rate"] != summary["without_exclusions"]["anomaly_rate"]
+
+
+def test_unanalysed_late_snapshot_stays_in_n_late_but_out_of_sensitivity_rate():
+    build = _load_build_script()
+    rows = _synthetic_screening_rows()
+    rows[2].update(classification=build.NOT_ANALYSED, piecewise_success=None, delta_global="", n_global="")
+    summary = build.summarize_anomaly_screening(rows)
+    assert summary["reconciliation"]["n_late"] == 2
+    assert summary["excluded"]["age_over_14_gyr"]["not_analysed"] == ["late_only"]
+    assert summary["without_exclusions"]["snapshots"] == 4
+    assert summary["without_exclusions"]["analysis_failures"] == 1
+
+
+def test_section_4_3_and_csv_itemise_excluded_snapshots(tmp_path):
+    build = _load_build_script()
+    rows = _synthetic_screening_rows()
+    summary = build.summarize_anomaly_screening(rows)
+    build._write_anomaly_screening(tmp_path, rows, summary, "Coverage sentence.")
+    markdown = (tmp_path / "section_4_3_anomaly_screening.md").read_text(encoding="utf-8")
+    screening = pd.read_csv(tmp_path / "anomaly_screening.csv")
+    excluded = pd.read_csv(tmp_path / "excluded_snapshots.csv")
+
+    assert "#### Excluded snapshots" in markdown
+    main_table, excluded_section = markdown.split("#### Excluded snapshots")
+    for star_id in ("late_only", "stuck_only", "late_and_stuck"):
+        assert star_id not in main_table
+        assert star_id in excluded_section
+    assert "| normal |" in main_table and "| anomalous |" in main_table
+    assert "i.e. 5 = 2 + 2 + 1." in excluded_section
+    assert "= 5 - 2 - 1 = 2\\): 1/2 = 50.0%" in main_table
+    assert ("Sensitivity check: with both excluded groups included, 3 of 5 screened snapshots are anomalous "
+            "(60.0%)") in excluded_section
+    assert build.AGE_EXCLUSION_REASON in excluded_section and build.PIECEWISE_EXCLUSION_REASON in excluded_section
+
+    # Excluded rows are kept in the CSV, labelled by exclusion_reason.
+    assert len(screening) == 5
+    assert dict(zip(screening["star_profile_id"], screening["exclusion_reason"])) == {
+        "normal": "none", "anomalous": "none", "late_only": "age_gt_14Gyr",
+        "stuck_only": "piecewise_not_converged", "late_and_stuck": "age_gt_14Gyr"}
+    assert (screening["included_in_anomaly_rate"] == screening["exclusion_reason"].eq("none")).all()
+    assert sorted(excluded["star_profile_id"]) == ["late_and_stuck", "late_only", "stuck_only"]
+    assert excluded.loc[excluded["star_profile_id"] == "late_and_stuck", "also_piecewise_not_converged"].item()
 
 
 def test_generated_report_has_excluded_snapshot_section_consistent_with_csv():
@@ -90,20 +155,27 @@ def test_generated_report_has_excluded_snapshot_section_consistent_with_csv():
     excluded = pd.read_csv(part3 / "excluded_snapshots.csv")
     summary = json.loads((part3 / "anomaly_rate_summary.json").read_text(encoding="utf-8"))
     markdown = (part3 / "section_4_3_anomaly_screening.md").read_text(encoding="utf-8")
+    rec = summary["reconciliation"]
+    counts = screening["exclusion_reason"].value_counts()
 
-    eligible = screening[screening["included_in_anomaly_rate"]]
-    assert summary["eligible_snapshots"] == len(eligible)
+    assert rec["n_total"] == len(screening)
+    assert rec["n_main"] == counts.get("none", 0) == summary["eligible_snapshots"]
+    assert rec["n_late"] == counts.get("age_gt_14Gyr", 0) == summary["excluded"]["age_over_14_gyr"]["count"]
+    assert rec["n_stuck"] == counts.get("piecewise_not_converged", 0)
+    assert rec["n_total"] == rec["n_main"] + rec["n_late"] + rec["n_stuck"]
+    eligible = screening[screening["exclusion_reason"] == "none"]
     assert summary["eligible_anomalies"] == int((eligible["classification"] == "Anomaly").sum())
-    assert (screening.loc[~screening["included_in_anomaly_rate"], "piecewise_success"] == False).all()  # noqa: E712
-    assert summary["excluded"]["piecewise_success_false"]["count"] == int((~screening["piecewise_success"]).sum())
-    age_rows = excluded[excluded["exclusion_group"] == "age_over_14_gyr"]
-    assert summary["excluded"]["age_over_14_gyr"]["count"] == int(age_rows["count"].sum())
+    assert set(excluded["star_profile_id"].dropna()) == set(
+        screening.loc[screening["exclusion_reason"] != "none", "star_profile_id"])
 
     assert "#### Excluded snapshots" in markdown
-    table = markdown.split("#### Excluded snapshots")[0]
-    for star_id in screening.loc[~screening["included_in_anomaly_rate"], "star_profile_id"]:
+    table, section = markdown.split("#### Excluded snapshots")
+    for star_id in screening.loc[screening["exclusion_reason"] != "none", "star_profile_id"]:
         assert star_id not in table  # excluded snapshots stay out of the main table
-    assert f"| {summary['excluded']['age_over_14_gyr']['count']} |" in markdown
+        assert star_id in section
+    assert f"i.e. {rec['n_total']} = {rec['n_main']} + {rec['n_late']} + {rec['n_stuck']}." in section
+    assert f"= {rec['n_main']}\\): {summary['eligible_anomalies']}/{rec['n_main']}" in table
+    assert "Sensitivity check:" in section
 
 
 def test_external_validation_is_packaged_and_psi_is_labelled_operational():

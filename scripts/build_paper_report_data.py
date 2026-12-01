@@ -180,6 +180,11 @@ def _training_status() -> dict:
 
 
 AGE_LIMIT_GYR = 14.0
+# exclusion_reason values written to anomaly_screening.csv
+EXCLUSION_NONE = "none"
+EXCLUSION_AGE = "age_gt_14Gyr"
+EXCLUSION_PIECEWISE = "piecewise_not_converged"
+NOT_ANALYSED = "Not analysed"
 AGE_EXCLUSION_REASON = (
     f"star_age > {AGE_LIMIT_GYR:g} Gyr, i.e. older than the universe (about 13.8 Gyr), so the snapshot "
     "cannot correspond to an observable star. MESA-Web keeps evolving low-mass tracks past this age (the "
@@ -190,116 +195,218 @@ PIECEWISE_EXCLUSION_REASON = (
     "the continuity constraint was met. The fit is retained in the Part 1 tables but the snapshot is not "
     "counted in the anomaly rate."
 )
+OVERLAP_PRIORITY = (
+    "age first: a snapshot older than 14 Gyr whose piecewise fit is also non-converged is counted once, "
+    "under age"
+)
 
 
 def _anomaly_rate(count: int, total: int) -> float | None:
     return count / total if total else None
 
 
-def summarize_anomaly_screening(screening_rows: list[dict], age_exclusions: list[dict]) -> dict:
-    """Anomaly rate over eligible snapshots only, with both exclusion groups reported separately.
+def _is_false(value: object) -> bool:
+    """True only for an actual failed flag; None/"" mean the snapshot was not analysed."""
+    return value is not None and value != "" and not bool(value)
 
-    ``screening_rows`` must carry ``classification`` and ``piecewise_success``; ``age_exclusions``
-    holds one row per track with the number of snapshots dropped by the 14 Gyr age cut.
+
+def exclusion_reason(age_gyr: float, piecewise_success: object) -> str:
+    """Exclusion group of one screened snapshot.
+
+    Age is checked first, so a snapshot that is both older than 14 Gyr and has a
+    non-converged piecewise fit is counted once, under age.
     """
 
-    eligible = [row for row in screening_rows if row["piecewise_success"]]
-    piecewise_excluded = [row for row in screening_rows if not row["piecewise_success"]]
-    anomalies = sum(row["classification"] == "Anomaly" for row in eligible)
-    return {
+    if float(age_gyr) > AGE_LIMIT_GYR:
+        return EXCLUSION_AGE
+    if _is_false(piecewise_success):
+        return EXCLUSION_PIECEWISE
+    return EXCLUSION_NONE
+
+
+def summarize_anomaly_screening(
+    rows: list[dict],
+    track_pool: list[dict] | None = None,
+    max_snapshots_per_job: int | None = None,
+) -> dict:
+    """Anomaly rate over N_main = N_total - N_late - N_stuck, with both exclusion groups itemised.
+
+    ``rows`` holds one entry per screened snapshot with ``star_profile_id``, ``track_id``,
+    ``age_gyr``, ``piecewise_success`` (None when the snapshot could not be analysed) and
+    ``classification`` (Anomaly / Normal / Not analysed). ``track_pool`` optionally holds one
+    row per track with the >14 Gyr count over every snapshot of the track, before the subsample.
+    """
+
+    groups: dict[str, list[dict]] = {EXCLUSION_NONE: [], EXCLUSION_AGE: [], EXCLUSION_PIECEWISE: []}
+    for row in rows:
+        groups[exclusion_reason(row["age_gyr"], row["piecewise_success"])].append(row)
+    main, late, stuck = groups[EXCLUSION_NONE], groups[EXCLUSION_AGE], groups[EXCLUSION_PIECEWISE]
+    if any(row["classification"] not in ("Anomaly", "Normal") for row in main + stuck):
+        raise ValueError("every screened snapshot younger than 14 Gyr must have been analysed")
+
+    anomalies = sum(row["classification"] == "Anomaly" for row in main)
+    analysed = [row for row in rows if row["classification"] in ("Anomaly", "Normal")]
+    anomalies_all = sum(row["classification"] == "Anomaly" for row in analysed)
+    overlap = [row["star_profile_id"] for row in late if _is_false(row["piecewise_success"])]
+    tracks = list(dict.fromkeys(row["track_id"] for row in rows))
+    n_total = len(rows)
+
+    summary = {
         "anomaly_threshold_abs_delta_global": ANOMALY_THRESHOLD,
-        "eligible_snapshots": len(eligible),
-        "eligible_anomalies": anomalies,
-        "eligible_normal": len(eligible) - anomalies,
-        "anomaly_rate": _anomaly_rate(anomalies, len(eligible)),
+        "max_snapshots_per_job": max_snapshots_per_job,
+        "screened_snapshots": n_total,
+        "eligible_snapshots": len(main),
+        "eligible_anomalies": int(anomalies),
+        "eligible_normal": len(main) - int(anomalies),
+        "anomaly_rate": _anomaly_rate(int(anomalies), len(main)),
+        "anomaly_rate_denominator": "N_main = N_total - N_late - N_stuck",
+        "reconciliation": {
+            "n_total": n_total,
+            "n_main": len(main),
+            "n_late": len(late),
+            "n_stuck": len(stuck),
+            "balanced": n_total == len(main) + len(late) + len(stuck),
+            "overlap_priority": OVERLAP_PRIORITY,
+            "overlap_count": len(overlap),
+            "overlap_star_profile_ids": overlap,
+        },
         "excluded": {
             "age_over_14_gyr": {
-                "count": int(sum(int(row["count"]) for row in age_exclusions)),
-                "count_scope": "all snapshots of each analysed track, before the per-track subsample",
-                "per_track": {row["track_id"]: int(row["count"]) for row in age_exclusions},
+                "exclusion_reason": EXCLUSION_AGE,
+                "count": len(late),
+                "count_scope": "screened snapshots",
+                "per_track": {track: sum(row["track_id"] == track for row in late) for track in tracks},
+                "star_profile_ids": [row["star_profile_id"] for row in late],
+                "not_analysed": [row["star_profile_id"] for row in late if row["classification"] == NOT_ANALYSED],
                 "reason": AGE_EXCLUSION_REASON,
             },
             "piecewise_success_false": {
-                "count": len(piecewise_excluded),
-                "count_scope": "analysed snapshots (after the per-track subsample)",
-                "star_profile_ids": [row["star_profile_id"] for row in piecewise_excluded],
+                "exclusion_reason": EXCLUSION_PIECEWISE,
+                "count": len(stuck),
+                "count_scope": "screened snapshots",
+                "star_profile_ids": [row["star_profile_id"] for row in stuck],
                 "reason": PIECEWISE_EXCLUSION_REASON,
             },
         },
+        "without_exclusions": {
+            "description": "sensitivity check: every analysed screened snapshot, both exclusion groups included",
+            "snapshots": len(analysed),
+            "anomalies": int(anomalies_all),
+            "anomaly_rate": _anomaly_rate(int(anomalies_all), len(analysed)),
+            "analysis_failures": n_total - len(analysed),
+        },
     }
+    if track_pool is not None:
+        summary["excluded"]["age_over_14_gyr"]["track_pool"] = {
+            "count_scope": "every snapshot of each track, before the per-track subsample",
+            "count": int(sum(int(row["count"]) for row in track_pool)),
+            "per_track": {
+                row["track_id"]: {"older_than_14_gyr": int(row["count"]), "total_snapshots": int(row["total_snapshots"])}
+                for row in track_pool
+            },
+        }
+    return summary
 
 
-def _write_anomaly_screening(
-    part3: Path,
-    source_rows: list[dict],
-    residual_rows: list[dict],
-    deviation_rows: list[dict],
-    piecewise_rows: list[dict],
-    age_exclusions: list[dict],
-    without_exclusions: dict,
-) -> dict:
-    sources = {row["star_id"]: row for row in source_rows}
-    deviations = {row["star_id"]: row for row in deviation_rows}
-    piecewise = {row["star_id"]: row for row in piecewise_rows}
-    screening_rows = []
-    for row in residual_rows:
-        star_id = row["star_id"]
-        source = sources.get(star_id, {})
-        convective_delta = deviations.get(star_id, {}).get("delta_n_conv")
-        classification = "Anomaly" if abs(float(row["delta_global"])) > ANOMALY_THRESHOLD else "Normal"
-        piecewise_success = bool(piecewise.get(star_id, {}).get("success", True))
-        screening_rows.append(
-            {
-                "star_profile_id": star_id,
-                "track_id": source.get("track_id", ""),
-                "mass_msun": source.get("mass_msun", ""),
-                "age_gyr": float(source.get("age_years", 0.0)) / 1.0e9 if source else "",
-                "n_global": row["n_global_observed"],
-                "delta_global": row["delta_global"],
-                "classification": classification,
-                "piecewise_success": piecewise_success,
-                "included_in_anomaly_rate": piecewise_success,
-                "diagnostic_reason": _diagnostic_reason({**row, "status": classification}, convective_delta),
-            }
-        )
+def _star_id(track_idx: int, snapshot: dict) -> str:
+    # model_number/profile_number are per-track sequence numbers and can
+    # collide across different MESA-Web tracks, so the job index must be
+    # part of the id to keep star_id unique in multi-track builds.
+    return (f"mesa_model_j{track_idx:02d}_{int(snapshot['model_number']):04d}"
+            f"_profile_{int(snapshot['profile_number']):02d}")
 
-    _write_csv(part3 / "anomaly_screening.csv", screening_rows)
-    summary = summarize_anomaly_screening(screening_rows, age_exclusions)
-    summary["without_exclusions"] = without_exclusions
 
+def _screen_late_snapshots(late_snapshots: list[dict], job_index: dict[str, int]) -> list[dict]:
+    """Screening rows for the >14 Gyr snapshots of the screened sample.
+
+    They count in N_late whatever the analysis gives; the analysis only feeds the
+    sensitivity rate. Their age *label* is clamped to 14 Gyr so the request validator
+    accepts them; for imported profiles the age is metadata only and enters no fit or
+    deviation driver. A snapshot that cannot be analysed stays in the CSV as
+    "Not analysed", never dropped.
+    """
+
+    rows = []
+    for snapshot in late_snapshots:
+        job = Path(snapshot["_job"])
+        header = read_mesa_profile_header(snapshot["path"])
+        row = {
+            "star_profile_id": _star_id(job_index[snapshot["_job"]], snapshot),
+            "track_id": job.name,
+            "mass_msun": float(header["star_mass"]),
+            "age_gyr": float(header["star_age"]) / 1.0e9,
+            "n_global": "",
+            "delta_global": "",
+            "classification": NOT_ANALYSED,
+            "piecewise_success": None,
+            "diagnostic_reason": "",
+            "_order": (job_index[snapshot["_job"]], int(snapshot["model_number"])),
+        }
+        try:
+            result = analyze_profile(load_mesa_web_job(job, int(snapshot["profile_number"])),
+                                     params={"age": AGE_LIMIT_GYR})
+        except Exception as exc:  # recorded in the CSV and the report, not hidden
+            print(f"  age-excluded snapshot {row['star_profile_id']} could not be analysed ({exc})")
+            row["diagnostic_reason"] = f"Could not be analysed: {exc}"
+        else:
+            delta_global = float(result["residual"]["delta_global"])
+            classification = "Anomaly" if abs(delta_global) > ANOMALY_THRESHOLD else "Normal"
+            row.update(
+                n_global=float(result["global_fit"]["n_global"]),
+                delta_global=delta_global,
+                classification=classification,
+                piecewise_success=bool(result["piecewise_fit"]["success"]),
+                diagnostic_reason=_diagnostic_reason(
+                    {"delta_global": delta_global, "status": classification},
+                    result["deviation_factors"].get("delta_n_conv"),
+                ),
+            )
+        rows.append(row)
+    return rows
+
+
+def _write_anomaly_screening(part3: Path, screening_rows: list[dict], summary: dict, coverage: str) -> None:
+    screening_rows = sorted(screening_rows, key=lambda row: row["_order"])
+    for row in screening_rows:
+        row["exclusion_reason"] = exclusion_reason(row["age_gyr"], row["piecewise_success"])
+        row["included_in_anomaly_rate"] = row["exclusion_reason"] == EXCLUSION_NONE
+    columns = ["star_profile_id", "track_id", "mass_msun", "age_gyr", "n_global", "delta_global", "classification",
+               "piecewise_success", "exclusion_reason", "included_in_anomaly_rate", "diagnostic_reason"]
+    _write_csv(part3 / "anomaly_screening.csv", [{key: row[key] for key in columns} for row in screening_rows])
+
+    reasons = {EXCLUSION_AGE: AGE_EXCLUSION_REASON, EXCLUSION_PIECEWISE: PIECEWISE_EXCLUSION_REASON}
     excluded_rows = [
         {
-            "exclusion_group": "age_over_14_gyr",
-            "track_id": row["track_id"],
-            "star_profile_id": "",
-            "count": int(row["count"]),
-            "oldest_excluded_age_gyr": row["oldest_excluded_age_gyr"],
-            "reason": AGE_EXCLUSION_REASON,
-        }
-        for row in age_exclusions if int(row["count"])
-    ] + [
-        {
-            "exclusion_group": "piecewise_success_false",
-            "track_id": row["track_id"],
+            "exclusion_reason": row["exclusion_reason"],
             "star_profile_id": row["star_profile_id"],
-            "count": 1,
-            "oldest_excluded_age_gyr": "",
-            "reason": f"{PIECEWISE_EXCLUSION_REASON} Optimizer message: {piecewise[row['star_profile_id']].get('message', '')}",
+            "track_id": row["track_id"],
+            "age_gyr": row["age_gyr"],
+            "piecewise_success": row["piecewise_success"],
+            "delta_global": row["delta_global"],
+            "classification": row["classification"],
+            "also_piecewise_not_converged": row["exclusion_reason"] == EXCLUSION_AGE and _is_false(row["piecewise_success"]),
+            "reason": reasons[row["exclusion_reason"]],
         }
-        for row in screening_rows if not row["piecewise_success"]
+        for row in screening_rows if row["exclusion_reason"] != EXCLUSION_NONE
     ]
     if not excluded_rows:
-        excluded_rows = [{"exclusion_group": "none", "track_id": "", "star_profile_id": "", "count": 0,
-                          "oldest_excluded_age_gyr": "", "reason": "no snapshot was excluded"}]
+        excluded_rows = [{"exclusion_reason": EXCLUSION_NONE, "star_profile_id": "", "track_id": "", "age_gyr": "",
+                          "piecewise_success": "", "delta_global": "", "classification": "",
+                          "also_piecewise_not_converged": "", "reason": "no snapshot was excluded"}]
     _write_csv(part3 / "excluded_snapshots.csv", excluded_rows)
     _write_json(part3 / "anomaly_rate_summary.json", summary)
+    (part3 / "section_4_3_anomaly_screening.md").write_text(
+        render_section_4_3(screening_rows, summary, coverage), encoding="utf-8")
 
-    eligible_rows = [row for row in screening_rows if row["included_in_anomaly_rate"]]
+
+def render_section_4_3(screening_rows: list[dict], summary: dict, coverage: str) -> str:
     table_lines = [
         "| Star/Profile ID | Mass | Age | Global \\(n\\) | Anomaly Score \\(\\delta_{global}\\) | Classification | Diagnostic Reason |",
         "| :--- | :---: | :---: | :---: | :---: | :---: | :--- |",
     ]
-    for row in eligible_rows:
+    for row in screening_rows:
+        if exclusion_reason(row["age_gyr"], row["piecewise_success"]) != EXCLUSION_NONE:
+            continue
         table_lines.append(
             "| {star_profile_id} | \\({mass}\\,M_\\odot\\) | {age} Gyr | {n_global} | {delta_global} | {classification} | {reason} |".format(
                 star_profile_id=row["star_profile_id"],
@@ -312,7 +419,7 @@ def _write_anomaly_screening(
             )
         )
 
-    markdown = (
+    return (
         "### 4.3 Anomaly Screening and Candidate Identification\n\n"
         "The anomaly screening stage was based on the master residual between the observed global "
         "polytropic structure and the amount of deviation explained by the five physical drivers. "
@@ -333,9 +440,9 @@ def _write_anomaly_screening(
         + "\n\n"
         + _anomaly_rate_paragraph(summary)
         + "\n\n"
-        + _excluded_snapshots_section(summary, age_exclusions, screening_rows)
+        + _excluded_snapshots_section(screening_rows, summary)
         + "\n\n"
-        + _coverage_sentence(source_rows)
+        + coverage
         + "\n\n"
         "This screening demonstrates the purpose of the anomaly score: to find the needle in the "
         "haystack. Most stars can be structurally unusual during early evolution or near the surface, "
@@ -347,46 +454,6 @@ def _write_anomaly_screening(
         "physics such as magnetic fields, rapid rotation, binary tides, or other effects not yet "
         "included in the present driver model.\n"
     )
-    (part3 / "section_4_3_anomaly_screening.md").write_text(markdown, encoding="utf-8")
-    return summary
-
-
-def _screen_without_exclusions(
-    counterfactual_snapshots: list[dict],
-    analyzed_delta_global: dict[tuple[str, int], float],
-) -> dict:
-    """Anomaly rate for the same per-track subsample with neither exclusion applied.
-
-    Reported only as the before/after comparison for the exclusion rule. Snapshots
-    older than 14 Gyr are analysed with their age *label* clamped to 14 Gyr so the
-    request validator accepts them; for imported profiles the age is metadata only
-    and does not enter any fit or deviation driver.
-    """
-
-    anomalies = analysed = failures = 0
-    for snapshot in counterfactual_snapshots:
-        key = (snapshot["_job"], int(snapshot["profile_number"]))
-        delta_global = analyzed_delta_global.get(key)
-        if delta_global is None:
-            try:
-                model = load_mesa_web_job(Path(snapshot["_job"]), int(snapshot["profile_number"]))
-                age_label = min(max(float(snapshot["_age_gyr"]), 0.0), AGE_LIMIT_GYR)
-                delta_global = float(analyze_profile(model, params={"age": age_label})["residual"]["delta_global"])
-            except Exception as exc:  # recorded, not hidden: counted as analysis_failures
-                print(f"  without-exclusions comparison: {Path(snapshot['_job']).name} profile "
-                      f"{snapshot['profile_number']} could not be analysed ({exc})")
-                failures += 1
-                continue
-        analysed += 1
-        anomalies += abs(delta_global) > ANOMALY_THRESHOLD
-    return {
-        "description": "same per-track evenly spaced subsample, without the 14 Gyr age cut and including "
-                       "piecewise success=False fits",
-        "snapshots": analysed,
-        "anomalies": int(anomalies),
-        "anomaly_rate": _anomaly_rate(int(anomalies), analysed),
-        "analysis_failures": failures,
-    }
 
 
 PSI_STATUS = (
@@ -483,63 +550,96 @@ def _percent(rate: float | None) -> str:
 
 
 def _anomaly_rate_paragraph(summary: dict) -> str:
-    text = (
+    rec = summary["reconciliation"]
+    return (
         f"Over the {summary['eligible_snapshots']} eligible snapshots in the table above, "
         f"{summary['eligible_anomalies']} are classified as anomalous and {summary['eligible_normal']} as "
-        f"normal, an anomaly rate of {_percent(summary['anomaly_rate'])} under "
-        f"\\(|\\delta_{{global}}|>{ANOMALY_THRESHOLD:.1f}\\). The rate is computed only over snapshots that "
-        "belong to neither exclusion group listed below."
+        f"normal under \\(|\\delta_{{global}}|>{ANOMALY_THRESHOLD:.1f}\\). The anomaly rate is computed only over "
+        "snapshots that belong to neither exclusion group listed below, so its denominator is "
+        f"\\(N_{{main}} = N_{{total}} - N_{{late}} - N_{{stuck}} = {rec['n_total']} - {rec['n_late']} - "
+        f"{rec['n_stuck']} = {rec['n_main']}\\): {summary['eligible_anomalies']}/{rec['n_main']} = "
+        f"{_percent(summary['anomaly_rate'])}."
     )
-    without = summary.get("without_exclusions") or {}
-    if without.get("snapshots"):
-        text += (
-            f" For comparison, applying the same per-track subsample without either exclusion gives "
-            f"{without['anomalies']} anomalies in {without['snapshots']} snapshots "
-            f"({_percent(without['anomaly_rate'])})"
-        )
-        if without.get("analysis_failures"):
-            text += f"; {without['analysis_failures']} of those snapshots could not be analysed at all"
-        text += "."
-    return text
 
 
-def _excluded_snapshots_section(summary: dict, age_exclusions: list[dict], screening_rows: list[dict]) -> str:
+def _id_list(rows: list[dict], detail) -> str:
+    return ", ".join(f"{row['star_profile_id']} ({detail(row)})" for row in rows) if rows else "none"
+
+
+def _excluded_snapshots_section(screening_rows: list[dict], summary: dict) -> str:
+    rec = summary["reconciliation"]
     age = summary["excluded"]["age_over_14_gyr"]
     piecewise = summary["excluded"]["piecewise_success_false"]
+    without = summary["without_exclusions"]
+    by_reason = {
+        reason: [row for row in screening_rows if exclusion_reason(row["age_gyr"], row["piecewise_success"]) == reason]
+        for reason in (EXCLUSION_AGE, EXCLUSION_PIECEWISE)
+    }
+    cap = summary.get("max_snapshots_per_job")
+    sample = (f"up to {cap} evenly spaced snapshots per track from the snapshots aged 14 Gyr or less, and up to "
+              f"{cap} evenly spaced snapshots per track from those older than 14 Gyr"
+              if cap else "every snapshot of every track")
     lines = [
         "#### Excluded snapshots",
         "",
-        "These snapshots are reported here as their own line item and are not part of the table or the "
-        "anomaly rate above.",
+        f"The screened sample contains \\(N_{{total}} = {rec['n_total']}\\) snapshots ({sample}). Snapshots in "
+        "either exclusion group below are reported here as their own line item, with their IDs, and are not "
+        "part of the table or the anomaly rate above. A snapshot that falls in both groups is counted once, "
+        "under age (age is checked first).",
         "",
-        "| Exclusion group | Count | Reason |",
-        "| :--- | :---: | :--- |",
-        f"| Age > {AGE_LIMIT_GYR:g} Gyr | {age['count']} | {AGE_EXCLUSION_REASON} |",
-        f"| Piecewise fit success=False | {piecewise['count']} | {PIECEWISE_EXCLUSION_REASON} |",
+        "| Exclusion group | `exclusion_reason` | Count | Reason |",
+        "| :--- | :--- | :---: | :--- |",
+        f"| Age > {AGE_LIMIT_GYR:g} Gyr (\\(N_{{late}}\\)) | `{EXCLUSION_AGE}` | {age['count']} | {AGE_EXCLUSION_REASON} |",
+        f"| Piecewise fit not converged, success=False (\\(N_{{stuck}}\\)) | `{EXCLUSION_PIECEWISE}` | "
+        f"{piecewise['count']} | {PIECEWISE_EXCLUSION_REASON} |",
+        "",
+        f"Reconciliation: \\(N_{{total}} = N_{{main}} + N_{{late}} + N_{{stuck}}\\), i.e. {rec['n_total']} = "
+        f"{rec['n_main']} + {rec['n_late']} + {rec['n_stuck']}.",
+        "",
+        f"Age > {AGE_LIMIT_GYR:g} Gyr ({age['count']}): "
+        + _id_list(by_reason[EXCLUSION_AGE], lambda row: f"{float(row['age_gyr']):.2f} Gyr") + ".",
+        "",
+        f"Piecewise fit not converged ({piecewise['count']}): "
+        + _id_list(by_reason[EXCLUSION_PIECEWISE],
+                   lambda row: f"\\(\\delta_{{global}}={_fmt_float(row['delta_global'])}\\)") + ".",
         "",
     ]
-    per_track = [row for row in age_exclusions if int(row["count"])]
-    if per_track:
-        lines.append(
-            "Age-excluded snapshots per track (counted over every snapshot of the track, before the "
-            "per-track subsample): "
-            + "; ".join(
-                f"{row['track_id']} ({_fmt_float(row['initial_mass_msun'], 1)} \\(M_\\odot\\)): {row['count']} of "
-                f"{row['total_snapshots']}"
-                for row in per_track
-            )
-            + "."
-        )
-    flagged = [row for row in screening_rows if not row["piecewise_success"]]
-    if flagged:
-        lines.append(
-            "Snapshots with a non-converged piecewise fit: "
-            + ", ".join(f"{row['star_profile_id']} (\\(\\delta_{{global}}={_fmt_float(row['delta_global'])}\\))"
-                        for row in flagged)
-            + "."
-        )
+    if rec["overlap_count"]:
+        lines += [
+            f"Age-excluded snapshots that also had a non-converged piecewise fit, counted only under age "
+            f"({rec['overlap_count']}): " + ", ".join(rec["overlap_star_profile_ids"]) + ".",
+            "",
+        ]
     else:
-        lines.append("No analysed snapshot had a piecewise fit flagged success=False.")
+        lines += ["No screened snapshot falls in both groups.", ""]
+    if age["not_analysed"]:
+        lines += [
+            f"{len(age['not_analysed'])} age-excluded snapshot(s) could not be analysed at all and are listed in "
+            "`anomaly_screening.csv` as \"Not analysed\": " + ", ".join(age["not_analysed"])
+            + ". They count in \\(N_{late}\\) but not in the sensitivity rate below.",
+            "",
+        ]
+    pool = age.get("track_pool")
+    if pool and pool["count"]:
+        lines += [
+            "Across every snapshot of the analysed tracks, before the per-track subsample, "
+            f"{pool['count']} are older than {AGE_LIMIT_GYR:g} Gyr: "
+            + "; ".join(f"{track} {counts['older_than_14_gyr']} of {counts['total_snapshots']}"
+                        for track, counts in pool["per_track"].items() if counts["older_than_14_gyr"])
+            + ".",
+            "",
+        ]
+    sensitivity = (
+        f"Sensitivity check: with both excluded groups included, {without['anomalies']} of "
+        f"{without['snapshots']} screened snapshots are anomalous ({_percent(without['anomaly_rate'])})"
+    )
+    if without["analysis_failures"]:
+        sensitivity += f", leaving out the {without['analysis_failures']} that could not be analysed"
+    sensitivity += (
+        f", against {summary['eligible_anomalies']} of {summary['eligible_snapshots']} "
+        f"({_percent(summary['anomaly_rate'])}) with the exclusions applied."
+    )
+    lines.append(sensitivity)
     return "\n".join(lines)
 
 
@@ -663,9 +763,11 @@ Important interpretation notes:
 - Hydrostatic failures are retained as findings rather than silently removed.
 - Snapshots older than 14 Gyr (older than the universe; mostly the 0.8 Msun
   tracks, which MESA-Web keeps evolving past that age) and snapshots whose piecewise fit is flagged success=False are excluded from
-  the Section 4.3 anomaly rate. Both groups are reported as their own line item
-  (count + reason) in `03_part3_global_comparison/excluded_snapshots.csv` and
-  `anomaly_rate_summary.json`, never dropped silently.
+  the Section 4.3 anomaly rate (age first when a snapshot is in both groups).
+  Both groups are reported as their own line item (count, reason, IDs) in
+  Section 4.3, `03_part3_global_comparison/excluded_snapshots.csv` and
+  `anomaly_rate_summary.json`; `anomaly_screening.csv` keeps every screened
+  snapshot with an `exclusion_reason` column, never dropped silently.
 - Radiation uncertainty uses a recorded 1% input-error assumption. Seeded
   bootstrap summaries record completion and successful-fit rates per profile.
 """.replace("{pinn_note}", pinn_note),
@@ -697,21 +799,25 @@ Important interpretation notes:
         return [job_snapshots[i] for i in sorted(set(idx.tolist()))]
 
     age_exclusions: list[dict] = []
-    counterfactual_snapshots: list[dict] = []
+    late_snapshots: list[dict] = []
 
     def _select(source_job: Path) -> list[dict]:
         job_snapshots = sorted(list_mesa_profiles(source_job), key=lambda snap: snap["model_number"])
         ages = {snap["profile_number"]: _star_age_gyr(snap["path"]) for snap in job_snapshots}
+        if any(age < 0.0 for age in ages.values()):
+            raise ValueError(f"{source_job.name}: negative star_age in a MESA profile header")
         # Some MESA-Web tracks run evolution far past a physically observable
         # star's current age (the 0.8 Msun tracks reach tens of Gyr). The pipeline models present-day observed stars and
-        # rejects age > 14 Gyr (universe age). Those snapshots are excluded and
-        # reported as their own line item in Section 4.3, never silently.
-        in_range = [snap for snap in job_snapshots if 0.0 <= ages[snap["profile_number"]] <= AGE_LIMIT_GYR]
-        over_age = [ages[snap["profile_number"]] for snap in job_snapshots
-                    if not 0.0 <= ages[snap["profile_number"]] <= AGE_LIMIT_GYR]
+        # rejects age > 14 Gyr (universe age). Those snapshots are excluded from
+        # the Part 1-3 tables and reported as their own line item in Section 4.3,
+        # never silently: the same evenly spaced per-track subsample is drawn from
+        # them and screened, so N_total = N_main + N_late + N_stuck holds.
+        in_range = [snap for snap in job_snapshots if ages[snap["profile_number"]] <= AGE_LIMIT_GYR]
+        over_age_snaps = [snap for snap in job_snapshots if ages[snap["profile_number"]] > AGE_LIMIT_GYR]
+        over_age = [ages[snap["profile_number"]] for snap in over_age_snaps]
         if over_age:
-            print(f"  {source_job.name}: excluded {len(over_age)}/{len(job_snapshots)} snapshots with age outside "
-                  f"[0, {AGE_LIMIT_GYR:g}] Gyr")
+            print(f"  {source_job.name}: excluded {len(over_age)}/{len(job_snapshots)} snapshots older than "
+                  f"{AGE_LIMIT_GYR:g} Gyr")
         age_exclusions.append({
             "track_id": source_job.name,
             "initial_mass_msun": float(read_mesa_profile_header(job_snapshots[0]["path"])["initial_mass"]),
@@ -719,12 +825,7 @@ Important interpretation notes:
             "count": len(over_age),
             "oldest_excluded_age_gyr": max(over_age) if over_age else "",
         })
-        # Same subsample rule without the age cut: used only to report how the
-        # anomaly rate would change if the exclusions were not applied.
-        counterfactual_snapshots.extend(
-            dict(snap, _job=str(source_job), _age_gyr=ages[snap["profile_number"]])
-            for snap in _subsample(job_snapshots)
-        )
+        late_snapshots.extend(dict(snap, _job=str(source_job)) for snap in _subsample(over_age_snaps))
         return _subsample(in_range)
 
     snapshots = [
@@ -752,7 +853,7 @@ Important interpretation notes:
     local_n_uncertainty_rows: list[dict] = []
     internal_consistency_rows: list[dict] = []
     radial_driver_rows: list[dict] = []
-    analyzed_delta_global: dict[tuple[str, int], float] = {}
+    screening_order: dict[str, tuple[int, int]] = {}
     job_index = {str(j): i for i, j in enumerate(jobs)}
 
     for snapshot in snapshots:
@@ -762,11 +863,8 @@ Important interpretation notes:
         result = analyze_profile(model)
         metadata = model.metadata
         profile = {key: np.asarray(value, dtype=float) for key, value in result["profile"].items()}
-        # model_number/profile_number are per-track sequence numbers and can
-        # collide across different MESA-Web tracks, so the job index must be
-        # part of the id to keep star_id unique in multi-track builds.
-        track_idx = job_index[snapshot["_job"]]
-        star_id = f"mesa_model_j{track_idx:02d}_{int(snapshot['model_number']):04d}_profile_{profile_number:02d}"
+        star_id = _star_id(job_index[snapshot["_job"]], snapshot)
+        screening_order[star_id] = (job_index[snapshot["_job"]], int(snapshot["model_number"]))
 
         source_path = Path(snapshot["path"])
         stage = classify_evolution_stage(metadata, initial_center_h1[snapshot["_job"]])
@@ -874,7 +972,6 @@ Important interpretation notes:
                 "status": result["status"],
             }
         )
-        analyzed_delta_global[(snapshot["_job"], profile_number)] = float(result["residual"]["delta_global"])
 
         n_local = np.asarray(result["n_local"], dtype=float)
         finite_local = np.isfinite(n_local)
@@ -1039,10 +1136,29 @@ Important interpretation notes:
     _write_csv(part1 / "local_n_error_propagation.csv", local_n_uncertainty_rows)
     _write_csv(part3 / "contribution_percentages.csv", contribution_rows)
     _write_csv(part3 / "global_residuals.csv", residual_rows)
-    without_exclusions = _screen_without_exclusions(counterfactual_snapshots, analyzed_delta_global)
-    anomaly_summary = _write_anomaly_screening(
-        part3, source_rows, residual_rows, deviation_rows, piecewise_rows, age_exclusions, without_exclusions,
-    )
+    sources = {row["star_id"]: row for row in source_rows}
+    deviations = {row["star_id"]: row for row in deviation_rows}
+    piecewise = {row["star_id"]: row for row in piecewise_rows}
+    screening_rows = []
+    for row in residual_rows:
+        star_id = row["star_id"]
+        classification = "Anomaly" if abs(float(row["delta_global"])) > ANOMALY_THRESHOLD else "Normal"
+        screening_rows.append({
+            "star_profile_id": star_id,
+            "track_id": sources[star_id]["track_id"],
+            "mass_msun": sources[star_id]["mass_msun"],
+            "age_gyr": float(sources[star_id]["age_years"]) / 1.0e9,
+            "n_global": row["n_global_observed"],
+            "delta_global": row["delta_global"],
+            "classification": classification,
+            "piecewise_success": bool(piecewise[star_id]["success"]),
+            "diagnostic_reason": _diagnostic_reason({**row, "status": classification},
+                                                    deviations[star_id].get("delta_n_conv")),
+            "_order": screening_order[star_id],
+        })
+    screening_rows += _screen_late_snapshots(late_snapshots, job_index)
+    anomaly_summary = summarize_anomaly_screening(screening_rows, age_exclusions, max_snapshots_per_job)
+    _write_anomaly_screening(part3, screening_rows, anomaly_summary, _coverage_sentence(source_rows))
     multitrack = assess_multitrack_manifest(source_rows)
     _write_json(
         part4 / "validation" / "multitrack_readiness.json",
