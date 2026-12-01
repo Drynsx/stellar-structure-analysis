@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -70,6 +71,11 @@ def prepare_mesa_datasets(
     source_jobs: list[str] = []
     snapshots_per_job: dict[str, int] = {}
     excluded_age_per_job: dict[str, int] = {}
+    # Jobs with different inlists can still share snapshots, e.g. one star saved
+    # at two profile cadences: the shared models give byte-identical tensors.
+    # Keep the first copy only so no snapshot lands in both train and test.
+    seen_snapshots: dict[bytes, tuple[str, int]] = {}
+    duplicate_snapshots: list[dict] = []
     for job_index, job in enumerate(jobs):
         snapshots = list_mesa_profiles(job)
         source_job = _portable_source_path(job)
@@ -84,8 +90,19 @@ def prepare_mesa_datasets(
             if not 0.0 <= age_gyr <= 14.0:
                 excluded += 1
                 continue
-            used += 1
             feature, target_profile, delta, raw_delta, n_global = build_model_tensors(model, n_points)
+            key = hashlib.sha256(np.ascontiguousarray(feature).tobytes()
+                                 + np.ascontiguousarray(target_profile).tobytes()).digest()
+            if key in seen_snapshots:
+                first_job, first_profile = seen_snapshots[key]
+                duplicate_snapshots.append({
+                    "job": source_job, "profile_number": int(snapshot["profile_number"]),
+                    "model_number": int(snapshot["model_number"]),
+                    "duplicate_of_job": first_job, "duplicate_of_profile_number": first_profile,
+                })
+                continue
+            seen_snapshots[key] = (source_job, int(snapshot["profile_number"]))
+            used += 1
 
             features.append(feature)
             profile_targets.append(target_profile)
@@ -111,6 +128,7 @@ def prepare_mesa_datasets(
         "source_job": source_jobs[0] if len(source_jobs) == 1 else None,
         "track_count": len(jobs),
         "excluded_duplicate_jobs": duplicate_jobs,
+        "excluded_duplicate_snapshots": duplicate_snapshots,
         "samples": sample_count,
         "snapshots_per_job": snapshots_per_job,
         "excluded_age_over_14_gyr_per_job": excluded_age_per_job,

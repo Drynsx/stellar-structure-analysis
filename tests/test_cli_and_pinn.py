@@ -371,23 +371,31 @@ def test_multi_job_mesa_dataset_records_track_metadata(tmp_path):
     import shutil
 
     job = ROOT / "data" / "raw" / "MESA-Web_Job_03242664908"
-    # A copy with a different inlist counts as a second track; the same job twice is a duplicate.
+    # A copy with a different inlist counts as a second track, but its snapshots
+    # are identical to the first job's (same star at another cadence), so they are
+    # dropped and listed. The same job twice is a duplicate job.
     second = tmp_path / "second_job"
     shutil.copytree(job, second, ignore=shutil.ignore_patterns("*.mp4", "*history*"))
     (second / "inlist").write_bytes((job / "inlist").read_bytes() + b"\n! test copy\n")
     output = tmp_path / "multi_job_dataset.npz"
-    result = prepare_mesa_datasets([job, second], output, n_points=64, min_samples=16)
+    result = prepare_mesa_datasets([job, second], output, n_points=64, min_samples=8)
     metadata = inspect_dataset(output)
-    assert result["samples"] == metadata["samples"] == 16
+    assert result["samples"] == metadata["samples"] == 8
     assert metadata["track_count"] == 2
     assert metadata["excluded_duplicate_jobs"] == {}
+    shared = metadata["excluded_duplicate_snapshots"]
+    assert len(shared) == 8
+    assert {row["profile_number"] for row in shared} == {row["duplicate_of_profile_number"] for row in shared}
+    assert all(row["job"] != row["duplicate_of_job"] for row in shared)
+    assert metadata["snapshots_per_job"][result["source_jobs"][1]] == 0
 
     duplicate = prepare_mesa_datasets([job, job], tmp_path / "dup.npz", n_points=64, min_samples=8)
     assert duplicate["track_count"] == 1
     assert duplicate["excluded_duplicate_jobs"] == {job.name: job.name}
-    assert metadata["features_shape"] == [16, 64, 15]
+    assert duplicate["excluded_duplicate_snapshots"] == []
+    assert metadata["features_shape"] == [8, 64, 15]
     with np.load(output, allow_pickle=False) as data:
-        assert set(data["job_index"].tolist()) == {0, 1}
+        assert set(data["job_index"].tolist()) == {0}
 
 
 def test_hdf5_profile_grid_is_prepared_and_read_lazily(tmp_path):
