@@ -5,14 +5,14 @@
     "eligible_anomalies": 13,
     "anomaly_rate": 0.17333333333333334,
     "without_exclusions": {
-      "description": "same per-track evenly spaced subsample, without the 14 Gyr age cut and including piecewise success=False fits",
-      "snapshots": 79,
+      "description": "sensitivity check: every analysed screened snapshot, both exclusion groups included",
+      "snapshots": 91,
       "anomalies": 15,
-      "anomaly_rate": 0.189873417721519,
-      "analysis_failures": 1
+      "anomaly_rate": 0.16483516483516483,
+      "analysis_failures": 0
     },
     "excluded_counts": {
-      "age_over_14_gyr": 793,
+      "age_over_14_gyr": 16,
       "piecewise_success_false": 0
     }
   },

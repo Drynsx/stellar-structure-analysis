@@ -227,6 +227,14 @@ def test_chapter4_report_matches_evidence_package():
     readiness = json.loads((REPORT / "04_part4_computational_implementation" / "machine_learning" /
                             "training_readiness.json").read_text(encoding="utf-8"))
     assert f"**anomaly rate {100 * summary['anomaly_rate']:.1f}%**" in report
+    rec = summary["reconciliation"]
+    assert rec["n_total"] == rec["n_main"] + rec["n_late"] + rec["n_stuck"]
+    assert (f"i.e. {rec['n_total']} = {rec['n_main']} + {rec['n_late']} + {rec['n_stuck']}") in report
+    assert f"so the rate is {summary['eligible_anomalies']}/{rec['n_main']}." in report
+    without = summary["without_exclusions"]
+    assert f"{without['anomalies']} of {without['snapshots']} screened snapshots are anomalous" in report
+    for star_id in summary["excluded"]["age_over_14_gyr"]["star_profile_ids"]:
+        assert f"`{star_id}`" in report
     assert f"{readiness['metrics']['test_loss']:.5f}" in report
     assert "operational definition, not from a cited formula" in report
     for image in __import__("re").findall(r"\]\((figures/[^)]+)\)", report):

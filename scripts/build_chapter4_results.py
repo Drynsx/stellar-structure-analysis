@@ -423,6 +423,8 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     without = a.get("without_exclusions") or {}
     age_ex = a["excluded"]["age_over_14_gyr"]
     pw_ex = a["excluded"]["piecewise_success_false"]
+    rec = a["reconciliation"]
+    pool = age_ex.get("track_pool") or {}
 
     lines: list[str] = []
     w = lines.append
@@ -443,8 +445,8 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
       "track, each regridded to 500 radial points.")
     w(f"* **PINN dataset (Section 4.4):** {sum(m['split_sizes'].values())} snapshots (every snapshot of every track "
       "younger than 14 Gyr).")
-    w(f"* **Excluded:** {age_ex['count']} snapshots older than 14 Gyr (all in the 0.8 Msun jobs) and "
-      f"{pw_ex['count']} snapshots with a non-converged piecewise fit (Section 4.3.2).")
+    w(f"* **Excluded:** of the {rec['n_total']} screened snapshots, {age_ex['count']} are older than 14 Gyr "
+      f"(all in the 0.8 Msun jobs) and {pw_ex['count']} have a non-converged piecewise fit (Section 4.3.2).")
     w("")
     w("**Scope statement for Chapter 1/4.** The analysed sample covers 0.8-5 Msun at solar metallicity from "
       "MESA-Web only. The originally planned 0.1-10 Msun range and the >50,000-model MIST/BaSTI grid were not "
@@ -618,10 +620,13 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w("")
     w(f"* **Eligible snapshots:** {a['eligible_snapshots']}; **anomalous:** {a['eligible_anomalies']}; "
       f"**anomaly rate {_pct(a['anomaly_rate'])}**.")
+    w(f"* **Denominator:** N_main = N_total - N_late - N_stuck = {rec['n_total']} - {rec['n_late']} - "
+      f"{rec['n_stuck']} = {rec['n_main']}, so the rate is {a['eligible_anomalies']}/{rec['n_main']}.")
     if without.get("snapshots"):
-        w(f"* For comparison, the same subsample without the exclusions gives {without['anomalies']}/{without['snapshots']} "
-          f"({_pct(without['anomaly_rate'])}); {without.get('analysis_failures', 0)} further snapshot(s) could not be "
-          "analysed at all.")
+        failures = without.get("analysis_failures", 0)
+        w(f"* **Sensitivity check:** with both excluded groups included, {without['anomalies']} of {without['snapshots']} "
+          f"screened snapshots are anomalous ({_pct(without['anomaly_rate'])})"
+          + (f"; {failures} further snapshot(s) could not be analysed at all." if failures else "."))
     w(f"* All {len(anomalies)} anomalies are **post-core-helium-burning** snapshots of the {anomaly_masses} Msun tracks; "
       f"no pre-main-sequence, main-sequence or core-helium-burning snapshot is anomalous "
       f"(max |delta_global| among the {len(early)} pre-MS/MS snapshots: {_f(early['delta_global'].abs().max(), 2)}).")
@@ -656,13 +661,28 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w("Reported as their own line item, not part of the table or the rate above "
       "(`tables/t4_11_excluded_snapshots.csv`):")
     w("")
-    w("| Exclusion group | Count | Reason |")
-    w("| :--- | ---: | :--- |")
-    w(f"| Age > 14 Gyr | {age_ex['count']} | {age_ex['reason']} |")
-    w(f"| Piecewise fit success=False | {pw_ex['count']} | {pw_ex['reason']} |")
+    w("| Exclusion group | `exclusion_reason` | Count | Reason |")
+    w("| :--- | :--- | ---: | :--- |")
+    w(f"| Age > 14 Gyr (N_late) | `{age_ex['exclusion_reason']}` | {age_ex['count']} | {age_ex['reason']} |")
+    w(f"| Piecewise fit success=False (N_stuck) | `{pw_ex['exclusion_reason']}` | {pw_ex['count']} | {pw_ex['reason']} |")
     w("")
-    w("Per-track age exclusions: " + "; ".join(f"{k} {v}" for k, v in age_ex["per_track"].items() if v) + ".")
+    w(f"**Reconciliation:** N_total = N_main + N_late + N_stuck, i.e. {rec['n_total']} = {rec['n_main']} + "
+      f"{rec['n_late']} + {rec['n_stuck']}. A snapshot in both groups is counted once, under age "
+      f"({rec['overlap_count']} such snapshot(s) in this sample).")
     w("")
+    for label, group in (("Age > 14 Gyr", age_ex), ("Piecewise fit not converged", pw_ex)):
+        ids = group["star_profile_ids"]
+        w(f"{label} ({group['count']}): " + (", ".join(f"`{i}`" for i in ids) if ids else "none") + ".")
+        w("")
+    w("Per-track age exclusions among the screened snapshots: "
+      + "; ".join(f"{k} {v}" for k, v in age_ex["per_track"].items() if v) + ".")
+    w("")
+    if pool.get("count") is not None:
+        w(f"Across every snapshot of the analysed tracks, before the per-track subsample, {pool['count']} are older "
+          "than 14 Gyr: " + "; ".join(f"{k} {v['older_than_14_gyr']} of {v['total_snapshots']}"
+                                      for k, v in pool["per_track"].items() if v["older_than_14_gyr"])
+          + ". This track-pool count is not part of the reconciliation above.")
+        w("")
     w("The full Section 4.3 table with a diagnostic reason for every snapshot is "
       "`source_data/section_4_3_anomaly_screening.md`.")
     w("")

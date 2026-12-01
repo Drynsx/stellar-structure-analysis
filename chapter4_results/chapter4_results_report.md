@@ -1,6 +1,6 @@
 # Chapter 4 - Results
 
-*Generated 2026-11-30 by `scripts/build_chapter4_results.py` from commit `f81d9b1`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
+*Generated 2026-12-01 by `scripts/build_chapter4_results.py` from commit `b961594`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
 
 ## 4.0 Data actually analysed
 
@@ -8,7 +8,7 @@ The results come from **9 distinct MESA-Web stellar evolution tracks** (initial 
 
 * **Evidence package (Sections 4.1-4.3):** 75 snapshots, at most 8 evenly spaced in model number per track, each regridded to 500 radial points.
 * **PINN dataset (Section 4.4):** 1608 snapshots (every snapshot of every track younger than 14 Gyr).
-* **Excluded:** 793 snapshots older than 14 Gyr (all in the 0.8 Msun jobs) and 0 snapshots with a non-converged piecewise fit (Section 4.3.2).
+* **Excluded:** of the 91 screened snapshots, 16 are older than 14 Gyr (all in the 0.8 Msun jobs) and 0 have a non-converged piecewise fit (Section 4.3.2).
 
 **Scope statement for Chapter 1/4.** The analysed sample covers 0.8-5 Msun at solar metallicity from MESA-Web only. The originally planned 0.1-10 Msun range and the >50,000-model MIST/BaSTI grid were not analysed and belong in the limitations / future-work section (Section 4.7).
 
@@ -172,7 +172,8 @@ The master residual delta_global = (n_observed - n_base) - sum <delta_n_i> was e
 ### 4.3.1 Anomaly rate
 
 * **Eligible snapshots:** 75; **anomalous:** 13; **anomaly rate 17.3%**.
-* For comparison, the same subsample without the exclusions gives 15/79 (19.0%); 1 further snapshot(s) could not be analysed at all.
+* **Denominator:** N_main = N_total - N_late - N_stuck = 91 - 16 - 0 = 75, so the rate is 13/75.
+* **Sensitivity check:** with both excluded groups included, 15 of 91 screened snapshots are anomalous (16.5%).
 * All 13 anomalies are **post-core-helium-burning** snapshots of the 1.5, 2, 3, 4, 5 Msun tracks; no pre-main-sequence, main-sequence or core-helium-burning snapshot is anomalous (max |delta_global| among the 26 pre-MS/MS snapshots: 1.28).
 * Every anomaly has **delta_global < 0**: the five-driver model *over*-predicts the deviation (mean delta_n_theory 12.56 vs observed 3.06), driven by the radiation-pressure term (mean delta_n_rad 10.84 in anomalies). 4 of the 13 anomalies also have n_global at the fitter bound.
 
@@ -228,12 +229,20 @@ Table 4.10 - Anomalous snapshots (`tables/t4_10_anomalous_snapshots.csv`)
 
 Reported as their own line item, not part of the table or the rate above (`tables/t4_11_excluded_snapshots.csv`):
 
-| Exclusion group | Count | Reason |
-| :--- | ---: | :--- |
-| Age > 14 Gyr | 793 | star_age > 14 Gyr, i.e. older than the universe (about 13.8 Gyr), so the snapshot cannot correspond to an observable star. MESA-Web keeps evolving low-mass tracks past this age (the 0.8 Msun tracks spend most of their snapshots there). The pipeline rejects these ages. |
-| Piecewise fit success=False | 0 | Piecewise fit flagged success=False: the SLSQP optimizer stopped at its iteration limit although the continuity constraint was met. The fit is retained in the Part 1 tables but the snapshot is not counted in the anomaly rate. |
+| Exclusion group | `exclusion_reason` | Count | Reason |
+| :--- | :--- | ---: | :--- |
+| Age > 14 Gyr (N_late) | `age_gt_14Gyr` | 16 | star_age > 14 Gyr, i.e. older than the universe (about 13.8 Gyr), so the snapshot cannot correspond to an observable star. MESA-Web keeps evolving low-mass tracks past this age (the 0.8 Msun tracks spend most of their snapshots there). The pipeline rejects these ages. |
+| Piecewise fit success=False (N_stuck) | `piecewise_not_converged` | 0 | Piecewise fit flagged success=False: the SLSQP optimizer stopped at its iteration limit although the continuity constraint was met. The fit is retained in the Part 1 tables but the snapshot is not counted in the anomaly rate. |
 
-Per-track age exclusions: MESA-Web_Job_07072672332 497; MESA-Web_Job_08042672988 296.
+**Reconciliation:** N_total = N_main + N_late + N_stuck, i.e. 91 = 75 + 16 + 0. A snapshot in both groups is counted once, under age (0 such snapshot(s) in this sample).
+
+Age > 14 Gyr (16): `mesa_model_j01_0624_profile_28`, `mesa_model_j01_3700_profile_152`, `mesa_model_j01_5475_profile_223`, `mesa_model_j01_7250_profile_294`, `mesa_model_j01_9000_profile_364`, `mesa_model_j01_10725_profile_435`, `mesa_model_j01_12500_profile_07`, `mesa_model_j01_13644_profile_82`, `mesa_model_j03_0350_profile_10`, `mesa_model_j03_2400_profile_52`, `mesa_model_j03_4500_profile_94`, `mesa_model_j03_6600_profile_136`, `mesa_model_j03_8750_profile_179`, `mesa_model_j03_10750_profile_221`, `mesa_model_j03_12850_profile_263`, `mesa_model_j03_13644_profile_305`.
+
+Piecewise fit not converged (0): none.
+
+Per-track age exclusions among the screened snapshots: MESA-Web_Job_07072672332 8; MESA-Web_Job_08042672988 8.
+
+Across every snapshot of the analysed tracks, before the per-track subsample, 793 are older than 14 Gyr: MESA-Web_Job_07072672332 497 of 500; MESA-Web_Job_08042672988 296 of 305. This track-pool count is not part of the reconciliation above.
 
 The full Section 4.3 table with a diagnostic reason for every snapshot is `source_data/section_4_3_anomaly_screening.md`.
 
