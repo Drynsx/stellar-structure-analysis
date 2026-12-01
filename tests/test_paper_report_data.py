@@ -118,6 +118,28 @@ def test_unanalysed_late_snapshot_stays_in_n_late_but_out_of_sensitivity_rate():
     assert summary["without_exclusions"]["analysis_failures"] == 1
 
 
+def test_piecewise_track_pool_count_is_reported_outside_the_reconciliation(tmp_path):
+    build = _load_build_script()
+    rows = _synthetic_screening_rows()
+    pool = [
+        {"track_id": "t1", "profile_number": 1, "piecewise_success": True, "message": "ok"},
+        {"track_id": "t1", "profile_number": 2, "piecewise_success": False, "message": "Iteration limit reached"},
+        {"track_id": "t2", "profile_number": 1, "piecewise_success": True, "message": "ok"},
+        {"track_id": "t2", "profile_number": 2, "piecewise_success": None, "message": "ValueError: bad"},
+    ]
+    summary = build.summarize_anomaly_screening(rows, piecewise_pool=pool)
+    stuck_pool = summary["excluded"]["piecewise_success_false"]["track_pool"]
+    assert (stuck_pool["count"], stuck_pool["analysed_snapshots"], stuck_pool["not_analysed"]) == (1, 3, 1)
+    assert stuck_pool["per_track"]["t1"] == {"not_converged": 1, "analysed_snapshots": 2}
+    assert stuck_pool["snapshots"] == [{"track_id": "t1", "profile_number": 2, "message": "Iteration limit reached"}]
+    # The pool count is context: the screened reconciliation is unchanged.
+    assert summary["reconciliation"]["n_stuck"] == 1
+    build._write_anomaly_screening(tmp_path, rows, summary, "Coverage sentence.")
+    markdown = (tmp_path / "section_4_3_anomaly_screening.md").read_text(encoding="utf-8")
+    assert "1 of 3 piecewise fits are flagged success=False: t1 profile 2 (Iteration limit reached)" in markdown
+    assert "1 snapshot(s) could not be analysed" in markdown
+
+
 def test_section_4_3_and_csv_itemise_excluded_snapshots(tmp_path):
     build = _load_build_script()
     rows = _synthetic_screening_rows()
@@ -235,6 +257,10 @@ def test_chapter4_report_matches_evidence_package():
     assert f"{without['anomalies']} of {without['snapshots']} screened snapshots are anomalous" in report
     for star_id in summary["excluded"]["age_over_14_gyr"]["star_profile_ids"]:
         assert f"`{star_id}`" in report
+    stuck_pool = summary["excluded"]["piecewise_success_false"].get("track_pool")
+    if stuck_pool:
+        assert (f"{stuck_pool['count']} of {stuck_pool['analysed_snapshots']} piecewise fits are flagged "
+                "success=False") in report
     assert f"{readiness['metrics']['test_loss']:.5f}" in report
     assert "operational definition, not from a cited formula" in report
     for image in __import__("re").findall(r"\]\((figures/[^)]+)\)", report):

@@ -106,7 +106,62 @@
       "count": 0,
       "count_scope": "screened snapshots",
       "star_profile_ids": [],
-      "reason": "Piecewise fit flagged success=False: the SLSQP optimizer stopped at its iteration limit although the continuity constraint was met. The fit is retained in the Part 1 tables but the snapshot is not counted in the anomaly rate."
+      "reason": "Piecewise fit flagged success=False: the SLSQP optimizer stopped at its iteration limit although the continuity constraint was met. The fit is retained in the Part 1 tables but the snapshot is not counted in the anomaly rate.",
+      "track_pool": {
+        "count_scope": "every snapshot aged 14 Gyr or less of each track, before the per-track subsample",
+        "count": 1,
+        "analysed_snapshots": 1608,
+        "not_analysed": 0,
+        "per_track": {
+          "MESA-Web_Job_03242664908": {
+            "not_converged": 0,
+            "analysed_snapshots": 8
+          },
+          "MESA-Web_Job_07072672332": {
+            "not_converged": 0,
+            "analysed_snapshots": 3
+          },
+          "MESA-Web_Job_07232672690": {
+            "not_converged": 1,
+            "analysed_snapshots": 172
+          },
+          "MESA-Web_Job_08042672988": {
+            "not_converged": 0,
+            "analysed_snapshots": 9
+          },
+          "MESA-Web_Job_08042672990": {
+            "not_converged": 0,
+            "analysed_snapshots": 288
+          },
+          "MESA-Web_Job_08042672992": {
+            "not_converged": 0,
+            "analysed_snapshots": 292
+          },
+          "MESA-Web_Job_08042672994": {
+            "not_converged": 0,
+            "analysed_snapshots": 244
+          },
+          "MESA-Web_Job_08042672996": {
+            "not_converged": 0,
+            "analysed_snapshots": 225
+          },
+          "MESA-Web_Job_08042672998": {
+            "not_converged": 0,
+            "analysed_snapshots": 194
+          },
+          "MESA-Web_Job_08042673000": {
+            "not_converged": 0,
+            "analysed_snapshots": 173
+          }
+        },
+        "snapshots": [
+          {
+            "track_id": "MESA-Web_Job_07232672690",
+            "profile_number": 84,
+            "message": "Iteration limit reached"
+          }
+        ]
+      }
     }
   },
   "without_exclusions": {

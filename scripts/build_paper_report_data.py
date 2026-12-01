@@ -224,10 +224,58 @@ def exclusion_reason(age_gyr: float, piecewise_success: object) -> str:
     return EXCLUSION_NONE
 
 
+def _piecewise_pool_row(task: tuple[str, int]) -> dict:
+    """Piecewise convergence of one snapshot, for the track-pool count (worker process)."""
+
+    job_path, profile_number = task
+    row = {"track_id": Path(job_path).name, "profile_number": int(profile_number),
+           "piecewise_success": None, "message": ""}
+    try:
+        fit = analyze_profile(load_mesa_web_job(job_path, int(profile_number)))["piecewise_fit"]
+        row.update(piecewise_success=bool(fit["success"]), message=str(fit["message"]))
+    except Exception as error:  # noqa: BLE001 - recorded as "not analysed", never dropped
+        row["message"] = f"{type(error).__name__}: {error}"
+    return row
+
+
+def scan_piecewise_pool(snapshots: list[dict]) -> list[dict]:
+    """Run the piecewise fit on every given snapshot (``_job`` and ``profile_number`` keys)."""
+
+    tasks = [(snap["_job"], int(snap["profile_number"])) for snap in snapshots]
+    print(f"  piecewise track-pool scan: {len(tasks)} snapshots", flush=True)
+    with ProcessPoolExecutor(max_workers=8) as executor:
+        rows = list(executor.map(_piecewise_pool_row, tasks, chunksize=8))
+    return sorted(rows, key=lambda row: (row["track_id"], row["profile_number"]))
+
+
+def summarize_piecewise_pool(pool_rows: list[dict]) -> dict:
+    """Track-pool count of non-converged piecewise fits over every snapshot aged 14 Gyr or less."""
+
+    tracks = list(dict.fromkeys(row["track_id"] for row in pool_rows))
+    stuck = [row for row in pool_rows if _is_false(row["piecewise_success"])]
+    analysed = [row for row in pool_rows if row["piecewise_success"] is not None]
+    return {
+        "count_scope": "every snapshot aged 14 Gyr or less of each track, before the per-track subsample",
+        "count": len(stuck),
+        "analysed_snapshots": len(analysed),
+        "not_analysed": len(pool_rows) - len(analysed),
+        "per_track": {
+            track: {
+                "not_converged": sum(row["track_id"] == track for row in stuck),
+                "analysed_snapshots": sum(row["track_id"] == track for row in analysed),
+            }
+            for track in tracks
+        },
+        "snapshots": [{"track_id": row["track_id"], "profile_number": row["profile_number"],
+                       "message": row["message"]} for row in stuck],
+    }
+
+
 def summarize_anomaly_screening(
     rows: list[dict],
     track_pool: list[dict] | None = None,
     max_snapshots_per_job: int | None = None,
+    piecewise_pool: list[dict] | None = None,
 ) -> dict:
     """Anomaly rate over N_main = N_total - N_late - N_stuck, with both exclusion groups itemised.
 
@@ -235,6 +283,9 @@ def summarize_anomaly_screening(
     ``age_gyr``, ``piecewise_success`` (None when the snapshot could not be analysed) and
     ``classification`` (Anomaly / Normal / Not analysed). ``track_pool`` optionally holds one
     row per track with the >14 Gyr count over every snapshot of the track, before the subsample.
+    ``piecewise_pool`` optionally holds one row per snapshot aged 14 Gyr or less (every snapshot
+    of every track) with ``track_id``, ``profile_number``, ``piecewise_success`` and ``message``.
+    Neither pool count enters the reconciliation; both are context for the screened counts.
     """
 
     groups: dict[str, list[dict]] = {EXCLUSION_NONE: [], EXCLUSION_AGE: [], EXCLUSION_PIECEWISE: []}
@@ -305,6 +356,8 @@ def summarize_anomaly_screening(
                 for row in track_pool
             },
         }
+    if piecewise_pool is not None:
+        summary["excluded"]["piecewise_success_false"]["track_pool"] = summarize_piecewise_pool(piecewise_pool)
     return summary
 
 
@@ -629,6 +682,21 @@ def _excluded_snapshots_section(screening_rows: list[dict], summary: dict) -> st
             + ".",
             "",
         ]
+    stuck_pool = piecewise.get("track_pool")
+    if stuck_pool:
+        stuck_line = (
+            f"Across every snapshot aged {AGE_LIMIT_GYR:g} Gyr or less of the analysed tracks, before the per-track "
+            f"subsample, {stuck_pool['count']} of {stuck_pool['analysed_snapshots']} piecewise fits are flagged "
+            "success=False"
+        )
+        if stuck_pool["snapshots"]:
+            stuck_line += ": " + "; ".join(
+                f"{snap['track_id']} profile {snap['profile_number']} ({snap['message']})"
+                for snap in stuck_pool["snapshots"])
+        if stuck_pool["not_analysed"]:
+            stuck_line += f"; {stuck_pool['not_analysed']} snapshot(s) could not be analysed"
+        stuck_line += ". This track-pool count is context only and not part of the reconciliation."
+        lines += [stuck_line, ""]
     sensitivity = (
         f"Sensitivity check: with both excluded groups included, {without['anomalies']} of "
         f"{without['snapshots']} screened snapshots are anomalous ({_percent(without['anomaly_rate'])})"
@@ -800,6 +868,7 @@ Important interpretation notes:
 
     age_exclusions: list[dict] = []
     late_snapshots: list[dict] = []
+    in_range_pool: list[dict] = []
 
     def _select(source_job: Path) -> list[dict]:
         job_snapshots = sorted(list_mesa_profiles(source_job), key=lambda snap: snap["model_number"])
@@ -826,6 +895,7 @@ Important interpretation notes:
             "oldest_excluded_age_gyr": max(over_age) if over_age else "",
         })
         late_snapshots.extend(dict(snap, _job=str(source_job)) for snap in _subsample(over_age_snaps))
+        in_range_pool.extend(dict(snap, _job=str(source_job)) for snap in in_range)
         return _subsample(in_range)
 
     snapshots = [
@@ -1157,7 +1227,8 @@ Important interpretation notes:
             "_order": screening_order[star_id],
         })
     screening_rows += _screen_late_snapshots(late_snapshots, job_index)
-    anomaly_summary = summarize_anomaly_screening(screening_rows, age_exclusions, max_snapshots_per_job)
+    anomaly_summary = summarize_anomaly_screening(screening_rows, age_exclusions, max_snapshots_per_job,
+                                                  piecewise_pool=scan_piecewise_pool(in_range_pool))
     _write_anomaly_screening(part3, screening_rows, anomaly_summary, _coverage_sentence(source_rows))
     multitrack = assess_multitrack_manifest(source_rows)
     _write_json(

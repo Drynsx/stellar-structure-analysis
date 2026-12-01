@@ -683,6 +683,15 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
                                       for k, v in pool["per_track"].items() if v["older_than_14_gyr"])
           + ". This track-pool count is not part of the reconciliation above.")
         w("")
+    stuck_pool = pw_ex.get("track_pool")
+    if stuck_pool:
+        listed = "; ".join(f"{s['track_id']} profile {s['profile_number']} ({s['message']})"
+                           for s in stuck_pool["snapshots"])
+        w(f"Across every snapshot aged 14 Gyr or less, before the per-track subsample, {stuck_pool['count']} of "
+          f"{stuck_pool['analysed_snapshots']} piecewise fits are flagged success=False"
+          + (f": {listed}" if listed else "")
+          + ". This track-pool count is not part of the reconciliation above either.")
+        w("")
     w("The full Section 4.3 table with a diagnostic reason for every snapshot is "
       "`source_data/section_4_3_anomaly_screening.md`.")
     w("")

@@ -107,6 +107,8 @@ No screened snapshot falls in both groups.
 
 Across every snapshot of the analysed tracks, before the per-track subsample, 793 are older than 14 Gyr: MESA-Web_Job_07072672332 497 of 500; MESA-Web_Job_08042672988 296 of 305.
 
+Across every snapshot aged 14 Gyr or less of the analysed tracks, before the per-track subsample, 1 of 1608 piecewise fits are flagged success=False: MESA-Web_Job_07232672690 profile 84 (Iteration limit reached). This track-pool count is context only and not part of the reconciliation.
+
 Sensitivity check: with both excluded groups included, 15 of 91 screened snapshots are anomalous (16.5%), against 13 of 75 (17.3%) with the exclusions applied.
 
 The current repository evidence contains 75 imported MESA-Web snapshots from 10 MESA-Web jobs covering 9 distinct stars (initial masses 0.8, 1, 1.2, 1.5, 1.8, 2, 3, 4, 5 \(M_\odot\)); jobs that share an initial mass use identical physics and differ only in how often MESA-Web saved a profile, so they sample the same star. All target masses of the multitrack design are covered.

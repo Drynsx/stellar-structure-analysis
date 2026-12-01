@@ -1,6 +1,6 @@
 # Chapter 4 - Results
 
-*Generated 2026-12-01 by `scripts/build_chapter4_results.py` from commit `b961594`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
+*Generated 2026-12-01 by `scripts/build_chapter4_results.py` from commit `7a14318`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
 
 ## 4.0 Data actually analysed
 
@@ -243,6 +243,8 @@ Piecewise fit not converged (0): none.
 Per-track age exclusions among the screened snapshots: MESA-Web_Job_07072672332 8; MESA-Web_Job_08042672988 8.
 
 Across every snapshot of the analysed tracks, before the per-track subsample, 793 are older than 14 Gyr: MESA-Web_Job_07072672332 497 of 500; MESA-Web_Job_08042672988 296 of 305. This track-pool count is not part of the reconciliation above.
+
+Across every snapshot aged 14 Gyr or less, before the per-track subsample, 1 of 1608 piecewise fits are flagged success=False: MESA-Web_Job_07232672690 profile 84 (Iteration limit reached). This track-pool count is not part of the reconciliation above either.
 
 The full Section 4.3 table with a diagnostic reason for every snapshot is `source_data/section_4_3_anomaly_screening.md`.
 
