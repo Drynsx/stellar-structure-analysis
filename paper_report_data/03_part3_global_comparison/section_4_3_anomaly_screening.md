@@ -86,19 +86,28 @@ where \(n_{observed}\) is the fitted global polytropic index, \(n_{base}\) is th
 | mesa_model_j09_7050_profile_148 | \(2.736\,M_\odot\) | 0.193 Gyr | 4.042 | -6.703 | Anomaly | The residual \(\delta_{global}=-6.703\) exceeds the \(|\delta_{global}|>5.0\) screening threshold, suggesting unresolved physics such as rotation, magnetism, tides, or another driver not included in the five-term model. |
 | mesa_model_j09_8300_profile_173 | \(0.777\,M_\odot\) | 0.193 Gyr | 7.041 | -15.475 | Anomaly | The residual \(\delta_{global}=-15.475\) exceeds the \(|\delta_{global}|>5.0\) screening threshold, suggesting unresolved physics such as rotation, magnetism, tides, or another driver not included in the five-term model. |
 
-Over the 75 eligible snapshots in the table above, 13 are classified as anomalous and 62 as normal, an anomaly rate of 17.3% under \(|\delta_{global}|>5.0\). The rate is computed only over snapshots that belong to neither exclusion group listed below. For comparison, applying the same per-track subsample without either exclusion gives 15 anomalies in 79 snapshots (19.0%); 1 of those snapshots could not be analysed at all.
+Over the 75 eligible snapshots in the table above, 13 are classified as anomalous and 62 as normal under \(|\delta_{global}|>5.0\). The anomaly rate is computed only over snapshots that belong to neither exclusion group listed below, so its denominator is \(N_{main} = N_{total} - N_{late} - N_{stuck} = 91 - 16 - 0 = 75\): 13/75 = 17.3%.
 
 #### Excluded snapshots
 
-These snapshots are reported here as their own line item and are not part of the table or the anomaly rate above.
+The screened sample contains \(N_{total} = 91\) snapshots (up to 8 evenly spaced snapshots per track from the snapshots aged 14 Gyr or less, and up to 8 evenly spaced snapshots per track from those older than 14 Gyr). Snapshots in either exclusion group below are reported here as their own line item, with their IDs, and are not part of the table or the anomaly rate above. A snapshot that falls in both groups is counted once, under age (age is checked first).
 
-| Exclusion group | Count | Reason |
-| :--- | :---: | :--- |
-| Age > 14 Gyr | 793 | star_age > 14 Gyr, i.e. older than the universe (about 13.8 Gyr), so the snapshot cannot correspond to an observable star. MESA-Web keeps evolving low-mass tracks past this age (the 0.8 Msun tracks spend most of their snapshots there). The pipeline rejects these ages. |
-| Piecewise fit success=False | 0 | Piecewise fit flagged success=False: the SLSQP optimizer stopped at its iteration limit although the continuity constraint was met. The fit is retained in the Part 1 tables but the snapshot is not counted in the anomaly rate. |
+| Exclusion group | `exclusion_reason` | Count | Reason |
+| :--- | :--- | :---: | :--- |
+| Age > 14 Gyr (\(N_{late}\)) | `age_gt_14Gyr` | 16 | star_age > 14 Gyr, i.e. older than the universe (about 13.8 Gyr), so the snapshot cannot correspond to an observable star. MESA-Web keeps evolving low-mass tracks past this age (the 0.8 Msun tracks spend most of their snapshots there). The pipeline rejects these ages. |
+| Piecewise fit not converged, success=False (\(N_{stuck}\)) | `piecewise_not_converged` | 0 | Piecewise fit flagged success=False: the SLSQP optimizer stopped at its iteration limit although the continuity constraint was met. The fit is retained in the Part 1 tables but the snapshot is not counted in the anomaly rate. |
 
-Age-excluded snapshots per track (counted over every snapshot of the track, before the per-track subsample): MESA-Web_Job_07072672332 (0.8 \(M_\odot\)): 497 of 500; MESA-Web_Job_08042672988 (0.8 \(M_\odot\)): 296 of 305.
-No analysed snapshot had a piecewise fit flagged success=False.
+Reconciliation: \(N_{total} = N_{main} + N_{late} + N_{stuck}\), i.e. 91 = 75 + 16 + 0.
+
+Age > 14 Gyr (16): mesa_model_j01_0624_profile_28 (27.72 Gyr), mesa_model_j01_3700_profile_152 (27.94 Gyr), mesa_model_j01_5475_profile_223 (27.95 Gyr), mesa_model_j01_7250_profile_294 (27.95 Gyr), mesa_model_j01_9000_profile_364 (27.95 Gyr), mesa_model_j01_10725_profile_435 (27.95 Gyr), mesa_model_j01_12500_profile_07 (28.06 Gyr), mesa_model_j01_13644_profile_82 (43.99 Gyr), mesa_model_j03_0350_profile_10 (24.68 Gyr), mesa_model_j03_2400_profile_52 (27.93 Gyr), mesa_model_j03_4500_profile_94 (27.94 Gyr), mesa_model_j03_6600_profile_136 (27.95 Gyr), mesa_model_j03_8750_profile_179 (27.95 Gyr), mesa_model_j03_10750_profile_221 (27.95 Gyr), mesa_model_j03_12850_profile_263 (28.06 Gyr), mesa_model_j03_13644_profile_305 (43.99 Gyr).
+
+Piecewise fit not converged (0): none.
+
+No screened snapshot falls in both groups.
+
+Across every snapshot of the analysed tracks, before the per-track subsample, 793 are older than 14 Gyr: MESA-Web_Job_07072672332 497 of 500; MESA-Web_Job_08042672988 296 of 305.
+
+Sensitivity check: with both excluded groups included, 15 of 91 screened snapshots are anomalous (16.5%), against 13 of 75 (17.3%) with the exclusions applied.
 
 The current repository evidence contains 75 imported MESA-Web snapshots from 10 MESA-Web jobs covering 9 distinct stars (initial masses 0.8, 1, 1.2, 1.5, 1.8, 2, 3, 4, 5 \(M_\odot\)); jobs that share an initial mass use identical physics and differ only in how often MESA-Web saved a profile, so they sample the same star. All target masses of the multitrack design are covered.
 

@@ -19,8 +19,10 @@ Important interpretation notes:
 - Hydrostatic failures are retained as findings rather than silently removed.
 - Snapshots older than 14 Gyr (older than the universe; mostly the 0.8 Msun
   tracks, which MESA-Web keeps evolving past that age) and snapshots whose piecewise fit is flagged success=False are excluded from
-  the Section 4.3 anomaly rate. Both groups are reported as their own line item
-  (count + reason) in `03_part3_global_comparison/excluded_snapshots.csv` and
-  `anomaly_rate_summary.json`, never dropped silently.
+  the Section 4.3 anomaly rate (age first when a snapshot is in both groups).
+  Both groups are reported as their own line item (count, reason, IDs) in
+  Section 4.3, `03_part3_global_comparison/excluded_snapshots.csv` and
+  `anomaly_rate_summary.json`; `anomaly_screening.csv` keeps every screened
+  snapshot with an `exclusion_reason` column, never dropped silently.
 - Radiation uncertainty uses a recorded 1% input-error assumption. Seeded
   bootstrap summaries record completion and successful-fit rates per profile.

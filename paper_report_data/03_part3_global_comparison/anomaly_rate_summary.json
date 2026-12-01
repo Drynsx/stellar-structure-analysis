@@ -1,18 +1,32 @@
 {
   "anomaly_threshold_abs_delta_global": 5.0,
+  "max_snapshots_per_job": 8,
+  "screened_snapshots": 91,
   "eligible_snapshots": 75,
   "eligible_anomalies": 13,
   "eligible_normal": 62,
   "anomaly_rate": 0.17333333333333334,
+  "anomaly_rate_denominator": "N_main = N_total - N_late - N_stuck",
+  "reconciliation": {
+    "n_total": 91,
+    "n_main": 75,
+    "n_late": 16,
+    "n_stuck": 0,
+    "balanced": true,
+    "overlap_priority": "age first: a snapshot older than 14 Gyr whose piecewise fit is also non-converged is counted once, under age",
+    "overlap_count": 0,
+    "overlap_star_profile_ids": []
+  },
   "excluded": {
     "age_over_14_gyr": {
-      "count": 793,
-      "count_scope": "all snapshots of each analysed track, before the per-track subsample",
+      "exclusion_reason": "age_gt_14Gyr",
+      "count": 16,
+      "count_scope": "screened snapshots",
       "per_track": {
         "MESA-Web_Job_03242664908": 0,
-        "MESA-Web_Job_07072672332": 497,
+        "MESA-Web_Job_07072672332": 8,
         "MESA-Web_Job_07232672690": 0,
-        "MESA-Web_Job_08042672988": 296,
+        "MESA-Web_Job_08042672988": 8,
         "MESA-Web_Job_08042672990": 0,
         "MESA-Web_Job_08042672992": 0,
         "MESA-Web_Job_08042672994": 0,
@@ -20,20 +34,86 @@
         "MESA-Web_Job_08042672998": 0,
         "MESA-Web_Job_08042673000": 0
       },
-      "reason": "star_age > 14 Gyr, i.e. older than the universe (about 13.8 Gyr), so the snapshot cannot correspond to an observable star. MESA-Web keeps evolving low-mass tracks past this age (the 0.8 Msun tracks spend most of their snapshots there). The pipeline rejects these ages."
+      "star_profile_ids": [
+        "mesa_model_j01_0624_profile_28",
+        "mesa_model_j01_3700_profile_152",
+        "mesa_model_j01_5475_profile_223",
+        "mesa_model_j01_7250_profile_294",
+        "mesa_model_j01_9000_profile_364",
+        "mesa_model_j01_10725_profile_435",
+        "mesa_model_j01_12500_profile_07",
+        "mesa_model_j01_13644_profile_82",
+        "mesa_model_j03_0350_profile_10",
+        "mesa_model_j03_2400_profile_52",
+        "mesa_model_j03_4500_profile_94",
+        "mesa_model_j03_6600_profile_136",
+        "mesa_model_j03_8750_profile_179",
+        "mesa_model_j03_10750_profile_221",
+        "mesa_model_j03_12850_profile_263",
+        "mesa_model_j03_13644_profile_305"
+      ],
+      "not_analysed": [],
+      "reason": "star_age > 14 Gyr, i.e. older than the universe (about 13.8 Gyr), so the snapshot cannot correspond to an observable star. MESA-Web keeps evolving low-mass tracks past this age (the 0.8 Msun tracks spend most of their snapshots there). The pipeline rejects these ages.",
+      "track_pool": {
+        "count_scope": "every snapshot of each track, before the per-track subsample",
+        "count": 793,
+        "per_track": {
+          "MESA-Web_Job_03242664908": {
+            "older_than_14_gyr": 0,
+            "total_snapshots": 8
+          },
+          "MESA-Web_Job_07072672332": {
+            "older_than_14_gyr": 497,
+            "total_snapshots": 500
+          },
+          "MESA-Web_Job_07232672690": {
+            "older_than_14_gyr": 0,
+            "total_snapshots": 172
+          },
+          "MESA-Web_Job_08042672988": {
+            "older_than_14_gyr": 296,
+            "total_snapshots": 305
+          },
+          "MESA-Web_Job_08042672990": {
+            "older_than_14_gyr": 0,
+            "total_snapshots": 288
+          },
+          "MESA-Web_Job_08042672992": {
+            "older_than_14_gyr": 0,
+            "total_snapshots": 292
+          },
+          "MESA-Web_Job_08042672994": {
+            "older_than_14_gyr": 0,
+            "total_snapshots": 244
+          },
+          "MESA-Web_Job_08042672996": {
+            "older_than_14_gyr": 0,
+            "total_snapshots": 225
+          },
+          "MESA-Web_Job_08042672998": {
+            "older_than_14_gyr": 0,
+            "total_snapshots": 194
+          },
+          "MESA-Web_Job_08042673000": {
+            "older_than_14_gyr": 0,
+            "total_snapshots": 173
+          }
+        }
+      }
     },
     "piecewise_success_false": {
+      "exclusion_reason": "piecewise_not_converged",
       "count": 0,
-      "count_scope": "analysed snapshots (after the per-track subsample)",
+      "count_scope": "screened snapshots",
       "star_profile_ids": [],
       "reason": "Piecewise fit flagged success=False: the SLSQP optimizer stopped at its iteration limit although the continuity constraint was met. The fit is retained in the Part 1 tables but the snapshot is not counted in the anomaly rate."
     }
   },
   "without_exclusions": {
-    "description": "same per-track evenly spaced subsample, without the 14 Gyr age cut and including piecewise success=False fits",
-    "snapshots": 79,
+    "description": "sensitivity check: every analysed screened snapshot, both exclusion groups included",
+    "snapshots": 91,
     "anomalies": 15,
-    "anomaly_rate": 0.189873417721519,
-    "analysis_failures": 1
+    "anomaly_rate": 0.16483516483516483,
+    "analysis_failures": 0
   }
 }
