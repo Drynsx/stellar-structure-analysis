@@ -1,21 +1,26 @@
 # Model Checkpoints
 
 `*.pt` files here are gitignored, so no checkpoint is committed. The current local checkpoint
-`models/pinn_checkpoint.pt` was retrained on 2026-11-30 after the session reconciliation
-(origin's Phase 5 `RadialAttention`, 1 head):
+`models/pinn_checkpoint.pt` was retrained on 2026-12-02 on the deduplicated dataset
+(Phase 5 `RadialAttention`, 1 head):
 
-- Data: `data/processed/pinn_dataset.npz`, 1608 snapshots from 10 MESA-Web jobs = 9 distinct stars
-  (initial masses 0.8, 1.0, 1.2, 1.5, 1.8, 2, 3, 4, 5 Msun; the two 0.8 Msun jobs are the same run saved
-  at different profile cadences), 500 radial points x 15 features. Snapshots older than 14 Gyr are
-  excluded (793, all from the 0.8 Msun jobs); the duplicate runs `07072672334` and `08042673002`
-  (identical inlists) are dropped automatically.
+- Data: `data/processed/pinn_dataset.npz` (sha256 `5e2f3112...b544f4`), 1605 snapshots from 10 MESA-Web
+  jobs = 9 distinct stars (initial masses 0.8, 1.0, 1.2, 1.5, 1.8, 2, 3, 4, 5 Msun; the two 0.8 Msun jobs
+  are the same run saved at different profile cadences), 500 radial points x 15 features. Snapshots older
+  than 14 Gyr are excluded (793, all from the 0.8 Msun jobs); the duplicate runs `07072672334` and
+  `08042673002` (identical inlists) are dropped automatically, and so are the 3 snapshots both 0.8 Msun
+  jobs saved (commit `a6821b9`).
 - Config: `configs/pinn_training.json` = Chapter 3 step 6 (max 300 epochs, batch 32, Adam lr 1e-3 with
   weight decay 1e-4, LR halved every 50 epochs, early stopping patience 20, gradient clipping 1.0, mixed
   precision on CUDA, lambda_physics 0.01, 1 attention head, seed 42).
-- Split: random 70/15/15 per snapshot, 1126 / 241 / 241.
-- Early stopping at epoch 250: **best validation loss 0.00835, test loss 0.00904**.
+- Split: random 70/15/15 per snapshot, 1123 / 241 / 241.
+- Ran all 300 epochs (early stopping did not trigger): **best validation loss 0.00722, test loss 0.00818**.
+  The previous checkpoint (1608 snapshots, 3 of them duplicated across train/test) gave 0.00835 / 0.00904.
 
 ## Generalization to unseen stars (leave-one-track-out)
+
+> Superseded: the table below is single-seed on the old 1608-snapshot dataset. The 3-seed rerun on the
+> deduplicated data goes to `outputs/loto_validation/`; this section will be replaced from it.
 
 The random split puts neighbouring snapshots of every star in both train and test, so 0.00904 measures
 interpolation within known stars. `scripts/leave_one_track_out_pinn.py` holds out every snapshot of one
@@ -35,8 +40,8 @@ snapshots). A "generalizes to unseen stars" claim is only supported for 1.5-3 Ms
 
 ## Attention heads
 
-See `outputs/attention_heads_comparison/summary.md` (1 vs 4 heads, 5 seeds, same config). The
-checkpoint uses 1 head.
+See `outputs/attention_heads_comparison_dedup_12track/summary.md` (1 vs 4 heads, 3 seeds, 1605 snapshots,
+random split and every star held out). No difference is significant; the checkpoint uses 1 head.
 
 Reproduce:
 
