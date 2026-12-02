@@ -1,13 +1,13 @@
 # Chapter 4 - Results
 
-*Generated 2026-12-02 by `scripts/build_chapter4_results.py` from commit `d3734ee`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
+*Generated 2026-12-02 by `scripts/build_chapter4_results.py` from commit `53e1aca`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
 
 ## 4.0 Data actually analysed
 
 The results come from **9 distinct MESA-Web stellar evolution tracks** (initial masses 0.8, 1, 1.2, 1.5, 1.8, 2, 3, 4, 5 Msun, Z = 0.02, MESA r12778), stored as 10 MESA-Web jobs. Two further jobs were byte-identical re-runs (identical inlists) and were dropped automatically; the two 0.8 Msun jobs use identical physics and differ only in profile cadence, so they are treated as one star wherever stars are counted.
 
 * **Evidence package (Sections 4.1-4.3):** 75 snapshots, at most 8 evenly spaced in model number per track, each regridded to 500 radial points.
-* **PINN dataset (Section 4.4):** 1608 snapshots (every snapshot of every track younger than 14 Gyr).
+* **PINN dataset (Section 4.4):** 1605 snapshots (every snapshot of every track younger than 14 Gyr).
 * **Excluded:** of the 91 screened snapshots, 16 are older than 14 Gyr (all in the 0.8 Msun jobs) and 0 have a non-converged piecewise fit (Section 4.3.2).
 
 **Scope statement for Chapter 1/4.** The analysed sample covers 0.8-5 Msun at solar metallicity from MESA-Web only. The originally planned 0.1-10 Msun range and the >50,000-model MIST/BaSTI grid were not analysed and belong in the limitations / future-work section (Section 4.7).
@@ -256,7 +256,7 @@ The PINN (15-feature physics encoder, additive radial attention with 1 head, dec
 
 | Snapshots (train/validation/test) | Split | Epochs run (max 300) | Best validation loss | Test loss |
 | :--- | ---: | ---: | ---: | ---: |
-| 1126/241/241 | random per-snapshot 70/15/15 (seeded) | 250 | 0.00835 | 0.00904 |
+| 1123/241/241 | random per-snapshot 70/15/15 (seeded) | 300 | 0.00722 | 0.00818 |
 
 ![Figure 4.6](figures/fig4_06_pinn_training_curve.png)
 
@@ -266,49 +266,70 @@ Losses are MSE of the sign-log-transformed delta_n plus MSE of the normalised pr
 
 ### 4.4.2 Generalisation to unseen stars (leave-one-track-out)
 
-The random split above places neighbouring snapshots of every star in both training and test, so its test loss measures interpolation within known stars. To test generalisation, every snapshot of one star was held out, the model was trained on the other eight stars (early stopping on 15% of the training stars only) and evaluated on the held-out star. Baseline: random-split test loss 0.00904 with the same code and configuration.
+The random split above places neighbouring snapshots of every star in both training and test, so its test loss measures interpolation within known stars. To test generalisation, every snapshot of one star was held out, the model was trained on the other 8 stars (early stopping on 15% random snapshots of the training stars) and evaluated on the held-out star; this was repeated for all 9 stars and 3 seeds (seeds 0, 1, 2) with the final configuration (1 attention head, 300 epochs max). Baseline: random-split test data loss 0.01753 ± 0.00821 (mean ± sd over the same seeds). Data loss = MSE(delta_n) + MSE(profiles); the physics residual is reported separately.
 
-* Inside the densely sampled 1.5-3 Msun range the held-out loss is 0.89-1.81x the baseline: the model **does** generalise to an unseen star there.
-* It degrades towards the edges: 0.8 Msun 136.9x; 1 Msun 24.4x; 1.2 Msun 5.8x; 4 Msun 3.8x; 5 Msun 6.4x. The 0.8 and 1.0 Msun stars contribute only 12 and 8 snapshots, so the model has almost no low-mass training data and these folds are also statistically noisy.
-* 8 of 9 held-out stars are worse than the random-split baseline (mean held-out loss 0.1832, median 0.0348). **The random-split test loss therefore overstates generalisation; a claim that the PINN generalises to unseen stars is supported only for 1.5-3 Msun.**
+* Interpolation stars (1, 1.2, 1.5, 1.8, 2, 3, 4 Msun): held-out data loss is 0.63-21.02x the baseline (group mean 0.0786 ± 0.0421).
+* Extrapolation stars (0.8, 5 Msun): 0.8 Msun 88.9x; 5 Msun 7.6x (group mean 0.7244 ± 0.0921).
+* Small held-out sets (noisy single-star estimates): 0.8 Msun (9 snapshots), 1 Msun (8 snapshots).
+* 5 of 9 held-out stars have a mean held-out data loss above the random-split baseline (0.8, 1, 1.2, 4, 5 Msun); mean over stars 0.2221 ± 0.0311, median 0.0312 ± 0.0104.
+* **The random-split test loss therefore overstates generalisation to unseen stars.**
 
 ![Figure 4.7](figures/fig4_07_leave_one_track_out.png)
 
-Figure 4.7 - Held-out loss relative to the random-split test loss (log scale).
+Figure 4.7 - Held-out data loss relative to the random-split test data loss (log scale; mean ± sd over 3 seeds).
 
-Table 4.11 - Leave-one-track-out results (`tables/t4_13_leave_one_track_out.csv`)
+Table 4.11 - Leave-one-track-out results, mean ± sd over 3 seeds (`tables/t4_13_leave_one_track_out.csv`)
 
-| held_out_initial_mass_msun | held_out_snapshots | train_snapshots | held_out_loss | held_out_delta_n_mse | held_out_profile_mse | held_out_to_random_split_ratio | mass_position |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.8 | 12 | 1357 | 1.23841 | 0.95214 | 0.28628 | 136.94 | edge of trained mass range (extrapolation) |
-| 1 | 8 | 1360 | 0.22111 | 0.17453 | 0.04657 | 24.45 | inside trained mass range |
-| 1.2 | 288 | 1122 | 0.05238 | 0.03613 | 0.01625 | 5.79 | inside trained mass range |
-| 1.5 | 292 | 1119 | 0.01055 | 0.00534 | 0.00521 | 1.17 | inside trained mass range |
-| 1.8 | 244 | 1159 | 0.00808 | 0.00385 | 0.00422 | 0.89 | inside trained mass range |
-| 2 | 225 | 1176 | 0.00957 | 0.00320 | 0.00637 | 1.06 | inside trained mass range |
-| 3 | 194 | 1202 | 0.01638 | 0.00666 | 0.00971 | 1.81 | inside trained mass range |
-| 4 | 173 | 1220 | 0.03478 | 0.01822 | 0.01656 | 3.85 | inside trained mass range |
-| 5 | 172 | 1221 | 0.05788 | 0.03160 | 0.02628 | 6.40 | edge of trained mass range (extrapolation) |
+| held_out_star_msun | snapshots | position | data_loss_mean | data_loss_sd | physics_residual_mean | ratio_to_random_split_mean | ratio_to_random_split_sd | seeds_worse_than_random_split |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.8 | 9 | extrapolation | 1.34801 | 0.16149 | 0.9501 | 88.93 | 38.70 | 3/3 |
+| 1 | 8 | interpolation | 0.35009 | 0.25538 | 0.7534 | 21.02 | 17.97 | 3/3 |
+| 1.2 | 288 | interpolation | 0.12058 | 0.07259 | 0.9640 | 8.57 | 7.42 | 3/3 |
+| 1.5 | 292 | interpolation | 0.00984 | 0.00090 | 0.9776 | 0.64 | 0.26 | 0/3 |
+| 1.8 | 244 | interpolation | 0.01287 | 0.00152 | 0.9300 | 0.81 | 0.25 | 0/3 |
+| 2 | 225 | interpolation | 0.00971 | 0.00079 | 0.9426 | 0.63 | 0.24 | 0/3 |
+| 3 | 194 | interpolation | 0.01737 | 0.00609 | 0.9559 | 1.21 | 0.77 | 2/3 |
+| 4 | 173 | interpolation | 0.02952 | 0.01533 | 0.9490 | 1.66 | 0.31 | 3/3 |
+| 5 | 172 | extrapolation | 0.10087 | 0.10306 | 0.8674 | 7.59 | 9.25 | 3/3 |
 
 ### 4.4.3 Number of attention heads
 
-Chapter 3 specifies a multi-head attention layer. With the same configuration and five seeds (same seed = same split), 1 head gave test loss 0.0142 +/- 0.0030 and 4 heads 0.0154 +/- 0.0034; paired by seed, 4 heads were better on 3/5 seeds, mean difference +0.0012, paired t-test p = 0.61. There is no significant benefit from more heads, so the final model uses one head; the layer supports any head count (`num_heads` in `configs/pinn_training.json`).
+Chapter 3 specifies a multi-head attention layer. 1 and 4 heads were compared with the same configuration and 3 seeds (same seed = same split for both head counts) on the 1605-snapshot dataset, on the random split and with each of the 9 stars held out in turn.
+
+* Random split: 1 head gave test loss 0.0175 +/- 0.0082 and 4 heads 0.0129 +/- 0.0016; paired by seed, 4 heads were better on 2/3 seeds, mean difference -0.0046, paired t-test p = 0.46.
+* Held-out stars: mean held-out loss over stars 0.2221 +/- 0.0311 (1 head) and 0.2762 +/- 0.0733 (4 heads); paired difference +0.0541, 4 heads better on 1/3 seeds, p = 0.28. Median over stars: paired difference +0.0070, better on 0/3 seeds, p = 0.18.
+
+No difference is significant at p < 0.05, so more heads give no demonstrated benefit and the final model uses 1 head; the layer supports any head count (`num_heads` in `configs/pinn_training.json`).
 
 ![Figure 4.8](figures/fig4_08_attention_heads.png)
 
-Figure 4.8 - Test loss per seed for 1 and 4 heads; grey lines join runs with the same split.
+Figure 4.8 - Loss per seed for each head count on the random split (left) and held out stars, mean over stars (right); grey lines join runs with the same seed.
+
+Table 4.12 - Random-split test loss per seed (`tables/t4_14_attention_heads.csv`)
 
 | seed | test_loss_1_head | test_loss_4_heads |
 | :--- | ---: | ---: |
-| 0 | 0.01613 | 0.01810 |
-| 1 | 0.01682 | 0.01491 |
-| 2 | 0.00963 | 0.01869 |
-| 3 | 0.01564 | 0.01510 |
-| 4 | 0.01270 | 0.01005 |
+| 0 | 0.01205 | 0.01474 |
+| 1 | 0.02697 | 0.01252 |
+| 2 | 0.01357 | 0.01153 |
+
+Table 4.13 - Held-out loss per star, mean and sd over 3 seeds (`tables/t4_14b_attention_heads_held_out.csv`)
+
+| held_out_initial_mass_msun | held_out_snapshots | held_out_loss_mean_1_head | held_out_loss_sd_1_head | held_out_loss_mean_4_heads | held_out_loss_sd_4_heads |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| 0.8 | 9 | 1.34801 | 0.16149 | 1.42123 | 0.15248 |
+| 1 | 8 | 0.35009 | 0.25538 | 0.64379 | 0.35445 |
+| 1.2 | 288 | 0.12058 | 0.07259 | 0.09280 | 0.02446 |
+| 1.5 | 292 | 0.00984 | 0.00090 | 0.01267 | 0.00561 |
+| 1.8 | 244 | 0.01287 | 0.00152 | 0.01065 | 0.00463 |
+| 2 | 225 | 0.00971 | 0.00079 | 0.01360 | 0.00092 |
+| 3 | 194 | 0.01737 | 0.00609 | 0.01556 | 0.00031 |
+| 4 | 173 | 0.02952 | 0.01533 | 0.03817 | 0.00532 |
+| 5 | 172 | 0.10087 | 0.10306 | 0.23759 | 0.30563 |
 
 ## 4.5 External validation
 
-Following Chapter 3, the computed results were compared with the Standard Solar Model and with asteroseismic benchmark stars using `stellar_analyzer.core.external_validation` (Table 4.12).
+Following Chapter 3, the computed results were compared with the Standard Solar Model and with asteroseismic benchmark stars using `stellar_analyzer.core.external_validation` (Table 4.14).
 
 * **Model S** vs the 1.0 Msun MESA-Web snapshot at 4.60 Gyr: delta_n = +0.616 (n_global 3.08 vs 2.47 for Model S with the same fitter); density-profile RMS 4.7%; PSI = 0.979; central-pressure error 2.2%. The density profiles agree closely (Figure 4.9) but delta_n exceeds the 0.25 consistency threshold, so the check is reported as **not consistent**. Part of the index difference likely comes from fitting n to the coarse 34-point Model S sample versus the 500-point MESA grid; this is a limitation of the bundled reference, not a fixed result.
 * **Kepler LEGACY** (Silva Aguirre et al. 2017): 2 of 4 benchmark stars consistent; mean |fractional mass offset| 5.7%, mean combined mass/age RMS 9.8%. The catalogue has no internal profiles, so this is a fundamental-parameter check (mass, age) against the nearest-mass track (1.5 Msun) at the nearest age, limited by the coarse age sampling of that track.
@@ -318,7 +339,7 @@ Following Chapter 3, the computed results were compared with the Standard Solar 
 
 Figure 4.9 - Density profile of the solar-age MESA-Web model and Model S.
 
-Table 4.12 - External validation (`tables/t4_15_external_validation.csv`)
+Table 4.14 - External validation (`tables/t4_15_external_validation.csv`)
 
 | benchmark_id | computed_track | computed_profile_number | computed_age_gyr | delta_n | rms | psi | central_value_error | consistent |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -336,7 +357,7 @@ For Kepler rows, delta_n is the fractional mass offset and central_value_error t
 | :--- | :--- |
 | 2.1 Quantify the polytropic deviation | n_global 1.64-8.00 with bootstrap sigma_n ~ 0.033; strong, systematic dependence on evolutionary stage and mass; no single n fits a star (local and piecewise indices). |
 | 2.2 Identify the physical drivers | Radiation pressure (43%) and convection (32%) dominate on average: convection before the main sequence, nuclear concentration on it, radiation pressure after it (growing with mass); composition gradient is negligible. Anomaly screen: 17.3% anomalous, all evolved giants outside the drivers' validity. |
-| 2.3 Computational package | CLI + evidence package; PINN test loss 0.00904 (random split), generalises to unseen stars only within 1.5-3 Msun (LOTO). |
+| 2.3 Computational package | CLI + evidence package; PINN test loss 0.00818 (random split); on 5 of 9 unseen stars the held-out loss is above the random-split loss (LOTO, 3 seeds). |
 
 ## 4.7 Limitations and open items (state these in the thesis)
 
@@ -345,7 +366,7 @@ For Kepler rows, delta_n is the fractional mass offset and central_value_error t
 3. **Piecewise vs global chi^2** are not computed on the same quantity (Section 4.1.3).
 4. **Hydrostatic check:** 46 of 75 regridded profiles fail the 5% criterion.
 5. **Anomalies** are all evolved giants where the driver model over-predicts the deviation; no candidate with unexplained physics was found in this sample.
-6. **PINN generalisation** is limited to 1.5-3 Msun; low-mass stars are under-sampled (12 and 8 snapshots).
+6. **PINN generalisation** to an unseen star is worse than the random-split test loss suggests for 5 of 9 stars (Section 4.4.2); under-sampled stars (0.8 Msun: 9; 1 Msun: 8 snapshots) give noisy estimates.
 7. **PSI** is an operational definition, not a formula from the literature.
 8. **Model S reference** is a 34-point sample; delta_n vs Model S exceeds the consistency threshold.
 9. **PostgreSQL storage** is implemented and unit-tested, but its integration tests have not yet run against a live database.

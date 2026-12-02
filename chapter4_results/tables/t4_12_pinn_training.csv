@@ -1,2 +1,2 @@
 Snapshots (train/validation/test),Split,Epochs run (max 300),Best validation loss,Test loss
-1126/241/241,random per-snapshot 70/15/15 (seeded),250,0.008352627977728844,0.00904338899999857
+1123/241/241,random per-snapshot 70/15/15 (seeded),300,0.007219784893095493,0.00817825086414814

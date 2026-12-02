@@ -15,7 +15,7 @@ Important interpretation notes:
 - The validation summary reports the actual number of tracks and profiles. It
   never substitutes evolutionary tables or synthetic profiles for MESA radial data.
 - The PINN checkpoint metrics in `machine_learning/training_readiness.json` are read from the
-  saved checkpoint (train/validation/test = 1126/241/241 snapshots); nothing is re-derived or synthesized.
+  saved checkpoint (train/validation/test = 1123/241/241 snapshots); nothing is re-derived or synthesized.
 - Hydrostatic failures are retained as findings rather than silently removed.
 - Snapshots older than 14 Gyr (older than the universe; mostly the 0.8 Msun
   tracks, which MESA-Web keeps evolving past that age) and snapshots whose piecewise fit is flagged success=False are excluded from
