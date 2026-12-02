@@ -1,6 +1,6 @@
 """Build chapter4_results/: the Chapter 4 (results) report with every table and figure it cites.
 
-Everything is computed from the versioned evidence (paper_report_data/, outputs/leave_one_track_out/,
+Everything is computed from the versioned evidence (paper_report_data/, outputs/loto_validation/,
 outputs/attention_heads_comparison_dedup_12track/, models/pinn_checkpoint.pt) so no number in the report is typed by
 hand. Re-run after scripts/build_paper_report_data.py:
 
@@ -19,6 +19,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.patches import Patch  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
@@ -140,6 +141,18 @@ def load() -> dict:
 
 # -------------------------------------------------------------------------------------------- tables
 
+def _loto_table(loto: dict) -> pd.DataFrame:
+    """One row per held-out star from outputs/loto_validation/results.json (mean/sd over seeds)."""
+    return pd.DataFrame([{
+        "held_out_star_msun": float(key), "snapshots": v["snapshots"], "position": v["position"],
+        "data_loss_mean": v["data_loss"]["mean"], "data_loss_sd": v["data_loss"]["std"],
+        "physics_residual_mean": v["physics_residual"]["mean"],
+        "ratio_to_random_split_mean": v["data_loss_ratio_to_random_split"]["mean"],
+        "ratio_to_random_split_sd": v["data_loss_ratio_to_random_split"]["std"],
+        "seeds_worse_than_random_split": f"{v['seeds_worse_than_random_split']}/{v['data_loss']['n']}",
+    } for key, v in loto["per_star"].items()])
+
+
 def build_tables(d: dict) -> dict[str, pd.DataFrame]:
     f = d["frame"]
     man = d["manifest"]
@@ -231,11 +244,7 @@ def build_tables(d: dict) -> dict[str, pd.DataFrame]:
         "Test loss": m["test_loss"],
     }])
     if d["loto"]:
-        loto = pd.DataFrame(d["loto"]["folds"])
-        t["t4_13_leave_one_track_out"] = loto[[
-            "held_out_initial_mass_msun", "held_out_snapshots", "train_snapshots", "held_out_loss",
-            "held_out_delta_n_mse", "held_out_profile_mse", "held_out_to_random_split_ratio", "mass_position",
-        ]]
+        t["t4_13_leave_one_track_out"] = _loto_table(d["loto"])
     if d["heads"]:
         h = d["heads"]
         runs = pd.DataFrame(h["random_split"]["runs"])
@@ -364,20 +373,25 @@ def build_figures(d: dict) -> dict[str, str]:
 
     # 4.7 LOTO ratio
     if d["loto"]:
-        loto = pd.DataFrame(d["loto"]["folds"])
+        loto = _loto_table(d["loto"])
+        n_seeds = len(d["loto"]["seeds"])
         fig, ax = plt.subplots(figsize=(7.5, 3.8))
-        ax.bar(range(len(loto)), loto["held_out_to_random_split_ratio"], color=SLOTS[0], width=0.6)
-        ax.axhline(1.0, color=TEXT, lw=1.2, ls="--", label="Random-split test loss (ratio = 1)")
-        ax.legend(fontsize=8, loc="upper right")
+        colors = [SLOTS[0] if p == "interpolation" else SLOTS[1] for p in loto["position"]]
+        ax.bar(range(len(loto)), loto["ratio_to_random_split_mean"], color=colors, width=0.6,
+               yerr=loto["ratio_to_random_split_sd"], error_kw={"ecolor": TEXT2, "capsize": 3, "lw": 1})
+        baseline = ax.axhline(1.0, color=TEXT, lw=1.2, ls="--", label="Random-split test loss (ratio = 1)")
+        handles = [baseline] + [Patch(color=color, label=f"{position.capitalize()} star")
+                                for position, color in (("interpolation", SLOTS[0]), ("extrapolation", SLOTS[1]))]
+        ax.legend(handles=handles, fontsize=8, loc="upper right")
         ax.set_yscale("log")
         for i, r in loto.iterrows():
-            ax.text(i, r["held_out_to_random_split_ratio"] * 1.12, f"{r['held_out_to_random_split_ratio']:.1f}x",
-                    ha="center", fontsize=8, color=TEXT)
-        ax.set_xticks(range(len(loto)), [f"{m:g}\n(n={k})" for m, k in zip(loto["held_out_initial_mass_msun"],
-                                                                           loto["held_out_snapshots"])], fontsize=8)
+            ax.text(i, (r["ratio_to_random_split_mean"] + r["ratio_to_random_split_sd"]) * 1.12,
+                    f"{r['ratio_to_random_split_mean']:.1f}x", ha="center", fontsize=8, color=TEXT)
+        ax.set_xticks(range(len(loto)), [f"{m:g}\n(n={k})" for m, k in zip(loto["held_out_star_msun"],
+                                                                           loto["snapshots"])], fontsize=8)
         ax.set_xlabel("Held-out star, initial mass in Msun (held-out snapshots)")
-        ax.set_ylabel("Held-out loss / random-split test loss")
-        ax.set_title("Leave-one-track-out: PINN loss on an unseen star")
+        ax.set_ylabel("Held-out / random-split data loss")
+        ax.set_title(f"PINN loss on an unseen star (mean ± sd over {n_seeds} seeds)")
         figs["loto"] = _save(fig, "fig4_07_leave_one_track_out.png")
 
     # 4.8 attention heads, paired by seed
@@ -745,39 +759,56 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w("Losses are MSE of the sign-log-transformed delta_n plus MSE of the normalised profiles.")
     w("")
     if loto:
-        lt = pd.DataFrame(loto["folds"])
-        inner = lt[(lt["held_out_initial_mass_msun"] >= 1.5) & (lt["held_out_initial_mass_msun"] <= 3.0)]
+        lt = t["t4_13_leave_one_track_out"]
+        rs_l, grp = loto["random_split"]["summary"], loto["groups"]
+        n_seeds_l = len(loto["seeds"])
+        worse = loto["stars_with_mean_held_out_data_loss_above_random_split"]
+        small = [(k, v["snapshots"]) for k, v in loto["per_star"].items()
+                 if any(r.startswith("small set") for r in v["reasons"])]
+        inner = lt[lt["position"] == "interpolation"]
         w("### 4.4.2 Generalisation to unseen stars (leave-one-track-out)")
         w("")
         w("The random split above places neighbouring snapshots of every star in both training and test, so its test "
           "loss measures interpolation within known stars. To test generalisation, every snapshot of one star was held "
-          "out, the model was trained on the other eight stars (early stopping on 15% of the training stars only) and "
-          "evaluated on the held-out star. Baseline: random-split test loss "
-          f"{_f(loto['baseline_random_split']['test_loss'], 5)} with the same code and configuration.")
+          f"out, the model was trained on the other {len(loto['star_roles']['stars']) - 1} stars (early stopping on "
+          f"{loto['validation_for_early_stopping']}) and evaluated on the held-out star; this was repeated for all "
+          f"{len(lt)} stars and {n_seeds_l} seeds (seeds {', '.join(map(str, loto['seeds']))}) with the final "
+          f"configuration ({cfg.get('num_heads')} attention head, {cfg.get('epochs')} epochs max). Baseline: random-split "
+          f"test data loss {_f(rs_l['data_loss']['mean'], 5)} ± {_f(rs_l['data_loss']['std'], 5)} (mean ± sd over the "
+          "same seeds). Data loss = MSE(delta_n) + MSE(profiles); the physics residual is reported separately.")
         w("")
-        w(f"* Inside the densely sampled 1.5-3 Msun range the held-out loss is "
-          f"{_f(inner['held_out_to_random_split_ratio'].min(), 2)}-{_f(inner['held_out_to_random_split_ratio'].max(), 2)}x "
-          "the baseline: the model **does** generalise to an unseen star there.")
-        w(f"* It degrades towards the edges: "
-          + "; ".join(f"{r.held_out_initial_mass_msun:g} Msun {r.held_out_to_random_split_ratio:.1f}x"
-                      for r in lt[(lt.held_out_initial_mass_msun < 1.5) | (lt.held_out_initial_mass_msun > 3.0)].itertuples())
-          + ". The 0.8 and 1.0 Msun stars contribute only 12 and 8 snapshots, so the model has almost no low-mass "
-          "training data and these folds are also statistically noisy.")
-        w(f"* {loto['folds_worse_than_random_split']} of {len(lt)} held-out stars are worse than the random-split "
-          f"baseline (mean held-out loss {_f(loto['held_out_loss_mean'], 4)}, median {_f(loto['held_out_loss_median'], 4)}). "
-          "**The random-split test loss therefore overstates generalisation; a claim that the PINN generalises to "
-          "unseen stars is supported only for 1.5-3 Msun.**")
+        w(f"* Interpolation stars ({', '.join(grp['interpolation_stars']['stars'])} Msun): held-out data loss is "
+          f"{_f(inner['ratio_to_random_split_mean'].min(), 2)}-{_f(inner['ratio_to_random_split_mean'].max(), 2)}x the "
+          f"baseline (group mean {_f(grp['interpolation_stars']['data_loss']['mean'], 4)} ± "
+          f"{_f(grp['interpolation_stars']['data_loss']['std'], 4)}).")
+        w(f"* Extrapolation stars ({', '.join(grp['extrapolation_stars']['stars'])} Msun): "
+          + "; ".join(f"{r.held_out_star_msun:g} Msun {r.ratio_to_random_split_mean:.1f}x"
+                      for r in lt[lt["position"] == "extrapolation"].itertuples())
+          + f" (group mean {_f(grp['extrapolation_stars']['data_loss']['mean'], 4)} ± "
+          f"{_f(grp['extrapolation_stars']['data_loss']['std'], 4)}).")
+        if small:
+            w("* Small held-out sets (noisy single-star estimates): "
+              + ", ".join(f"{k} Msun ({n} snapshots)" for k, n in small) + ".")
+        w(f"* {len(worse)} of {len(lt)} held-out stars have a mean held-out data loss above the random-split baseline"
+          + (f" ({', '.join(worse)} Msun)" if worse else "")
+          + f"; mean over stars {_f(grp['all_stars']['data_loss']['mean'], 4)} ± "
+          f"{_f(grp['all_stars']['data_loss']['std'], 4)}, median {_f(grp['all_stars']['median_data_loss']['mean'], 4)} ± "
+          f"{_f(grp['all_stars']['median_data_loss']['std'], 4)}.")
+        if worse:
+            w("* **The random-split test loss therefore overstates generalisation to unseen stars.**")
         w("")
         if "loto" in figs:
             w(f"![Figure 4.7]({figs['loto']})")
             w("")
-            w("Figure 4.7 - Held-out loss relative to the random-split test loss (log scale).")
+            w(f"Figure 4.7 - Held-out data loss relative to the random-split test data loss (log scale; mean ± sd over "
+              f"{n_seeds_l} seeds).")
             w("")
-        w("Table 4.11 - Leave-one-track-out results (`tables/t4_13_leave_one_track_out.csv`)")
+        w(f"Table 4.11 - Leave-one-track-out results, mean ± sd over {n_seeds_l} seeds "
+          "(`tables/t4_13_leave_one_track_out.csv`)")
         w("")
-        w(_md_table(t["t4_13_leave_one_track_out"], {"held_out_initial_mass_msun": "g", "held_out_loss": ".5f",
-                                                     "held_out_delta_n_mse": ".5f", "held_out_profile_mse": ".5f",
-                                                     "held_out_to_random_split_ratio": ".2f"}))
+        w(_md_table(lt, {"held_out_star_msun": "g", "data_loss_mean": ".5f", "data_loss_sd": ".5f",
+                         "physics_residual_mean": ".4f", "ratio_to_random_split_mean": ".2f",
+                         "ratio_to_random_split_sd": ".2f"}))
         w("")
     if d["heads"]:
         h = d["heads"]
@@ -889,8 +920,10 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
       f"concentration on it, radiation pressure after it (growing with mass); composition gradient is negligible. Anomaly screen: {_pct(a['anomaly_rate'])} "
       "anomalous, all evolved giants outside the drivers' validity. |")
     if loto:
-        w(f"| 2.3 Computational package | CLI + evidence package; PINN test loss {_f(m['test_loss'], 5)} (random split), "
-          "generalises to unseen stars only within 1.5-3 Msun (LOTO). |")
+        worse = loto["stars_with_mean_held_out_data_loss_above_random_split"]
+        w(f"| 2.3 Computational package | CLI + evidence package; PINN test loss {_f(m['test_loss'], 5)} (random split); "
+          f"on {len(worse)} of {len(loto['per_star'])} unseen stars the held-out loss is above the random-split loss "
+          f"(LOTO, {len(loto['seeds'])} seeds). |")
     w("")
 
     # ---- 4.7 limitations
@@ -903,7 +936,15 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w(f"4. **Hydrostatic check:** {len(f) - hydro_pass} of {len(f)} regridded profiles fail the 5% criterion.")
     w("5. **Anomalies** are all evolved giants where the driver model over-predicts the deviation; no candidate with "
       "unexplained physics was found in this sample.")
-    w("6. **PINN generalisation** is limited to 1.5-3 Msun; low-mass stars are under-sampled (12 and 8 snapshots).")
+    if loto:
+        small = [f"{k} Msun: {v['snapshots']}" for k, v in loto["per_star"].items()
+                 if any(r.startswith("small set") for r in v["reasons"])]
+        worse = loto["stars_with_mean_held_out_data_loss_above_random_split"]
+        w(f"6. **PINN generalisation** to an unseen star is worse than the random-split test loss suggests for "
+          f"{len(worse)} of {len(loto['per_star'])} stars (Section 4.4.2)"
+          + (f"; under-sampled stars ({'; '.join(small)} snapshots) give noisy estimates." if small else "."))
+    else:
+        w("6. **PINN generalisation** to unseen stars has not been evaluated (no leave-one-track-out results).")
     w("7. **PSI** is an operational definition, not a formula from the literature.")
     w(f"8. **Model S reference** is a {model_s_points}-point sample; delta_n vs Model S exceeds the consistency "
       "threshold.")
@@ -941,7 +982,7 @@ SOURCE_FILES = [
     (P4 / "validation" / "external_validation.csv", "Model S / Kepler LEGACY comparison"),
     (P4 / "validation" / "external_validation_summary.json", "External validation summary and PSI status"),
     (P4 / "validation" / "validation_summary.json", "Validation summary"),
-    (ROOT / "outputs" / "leave_one_track_out" / "results.json", "Leave-one-track-out raw results"),
+    (ROOT / "outputs" / "loto_validation" / "results.json", "Leave-one-track-out results (multi-seed)"),
     (ROOT / "outputs" / "attention_heads_comparison_dedup_12track" / "results.json", "Attention-head comparison raw results"),
     (ROOT / "data" / "raw" / "mesa_web_jobs_manifest.csv", "MESA-Web jobs, masses, duplicates"),
     (ROOT / "data" / "reference" / "model_s_profile.csv", "Model S reference sample"),

@@ -110,7 +110,7 @@ Never add a second storage module.
 datasets (`.npz`/`.h5`) from one or more MESA-Web jobs; `pinn_model.py`
 defines and trains the physics-informed network, used by the `train-pinn`,
 `predict`, and `validate-pinn` CLI commands. `track_holdout.py` runs
-leave-one-track-out validation (`scripts/leave_one_track_out_pinn.py`), holding
+leave-one-track-out validation (`scripts/loto_validation.py`, multi-seed), holding
 out one *star* per fold — jobs are grouped by initial mass because some
 MESA-Web jobs are the same run saved at a different profile cadence.
 
@@ -131,7 +131,7 @@ regenerates the `paper_report_data/` Chapter 3 evidence package (global fits,
 deviation profiles, anomaly screening, traceability manifest) from bundled and
 `--extra-job` MESA-Web tracks — run after any change to fitting/deviation math
 that should be reflected in the thesis evidence. It also picks up
-`outputs/leave_one_track_out/results.json` and
+`outputs/loto_validation/results.json` (from `scripts/loto_validation.py`) and
 `outputs/attention_heads_comparison_dedup_12track/results.json` if present, so run those
 first. The thesis build (needs the raw jobs on disk; bootstrap results are
 cached in `data/processed/bootstrap_partial.jsonl`):

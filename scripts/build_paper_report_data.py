@@ -1265,7 +1265,7 @@ Important interpretation notes:
             "split_required": {"training_percent": 70, "validation_percent": 15, "test_percent": 15},
             "split_method": "random per-snapshot permutation (seeded); snapshots of one track can appear in several splits",
             "training_command": ".venv\\Scripts\\python.exe -m stellar_analyzer train-pinn --config configs\\pinn_training.json",
-            "leave_one_track_out": _optional_json(PROJECT_ROOT / "outputs" / "leave_one_track_out" / "results.json"),
+            "leave_one_track_out": _optional_json(PROJECT_ROOT / "outputs" / "loto_validation" / "results.json"),
             "attention_heads_comparison": _optional_json(
                 PROJECT_ROOT / "outputs" / "attention_heads_comparison_dedup_12track" / "results.json"),
         },
