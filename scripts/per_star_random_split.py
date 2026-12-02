@@ -182,6 +182,7 @@ def main() -> None:
                   if h and r["parts"]["test"]["stars"][mass]["data_loss"] else None for h, r in zip(held, runs)]
         entry["held_out_to_seen_test_ratio"] = _stats(ratios)
         entry["held_out_to_seen_test_ratio_seeds"] = sum(v is not None for v in ratios)
+        entry["held_out_to_seen_test_ratio_per_seed"] = ratios
         if checkpoint is not None:
             entry["checkpoint"] = {part: checkpoint["parts"][part]["stars"][mass] for part in PARTS}
         per_star[mass] = entry

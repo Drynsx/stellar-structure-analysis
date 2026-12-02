@@ -832,12 +832,16 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
                     continue
                 tr, te, ratio = v["train"]["data_loss"], v["test"]["data_loss"], v["held_out_to_seen_test_ratio"]
                 if tr["mean"] > median_train:
-                    w(f"* {k} Msun is under-fitted even when its snapshots are in training: training loss "
-                      f"{_f(tr['mean'], 4)} vs median {_f(median_train, 4)} over stars.")
+                    w(f"* {k} Msun has a training loss above the median star even when its snapshots are in training "
+                      f"({_f(tr['mean'], 4)} ± {_f(tr['std'], 4)} vs median {_f(median_train, 4)}), so it is "
+                      "fitted worse than most stars whether seen or not.")
                 elif te and te["mean"] <= test_all["mean"]:
-                    w(f"* {k} Msun is fitted as well as the average star when its snapshots are in training (test loss "
-                      f"{_f(te['mean'], 5)}), but its held-out loss is {_f(ratio['mean'], 1)} ± {_f(ratio['std'], 1)}x "
-                      "that: the failure comes from missing coverage by neighbouring stars, not from the star itself.")
+                    per_seed = [x for x in v.get("held_out_to_seen_test_ratio_per_seed", []) if x is not None]
+                    span = f", {min(per_seed):.1f}-{max(per_seed):.1f}x across seeds" if per_seed else ""
+                    w(f"* {k} Msun is fitted at least as well as the average star when its snapshots are in training "
+                      f"(test loss {_f(te['mean'], 5)}), but its held-out loss is {_f(ratio['mean'], 1)} ± "
+                      f"{_f(ratio['std'], 1)}x that{span}: the model can represent this star, so the held-out failure "
+                      "points to missing coverage by neighbouring stars rather than to the star itself.")
                 elif te:
                     w(f"* {k} Msun: test loss when seen {_f(te['mean'], 5)} (above the overall "
                       f"{_f(test_all['mean'], 5)}); held-out / seen {_f(ratio['mean'], 1)} ± {_f(ratio['std'], 1)}x.")
@@ -993,7 +997,7 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
         w(f"6. **PINN generalisation** to an unseen star is worse than the random-split test loss suggests for "
           f"{len(worse)} of {len(loto['per_star'])} stars (Section 4.4.2)"
           + (f"; under-sampled stars ({'; '.join(small)} snapshots) give noisy estimates" if small else "")
-          + ("; these stars are also under-fitted when their snapshots are in training"
+          + ("; these stars also have a training loss above the median star when their snapshots are in training"
              if small and d["rs_star"] and all(
                  k in d["rs_star"]["stars_with_train_loss_above_median"]
                  for k in (s.split(" Msun")[0] for s in small)) else "")
