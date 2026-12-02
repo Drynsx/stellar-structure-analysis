@@ -775,6 +775,7 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
 
     # ---- 4.5
     ms = ext["model_s"]
+    model_s_points = len(pd.read_csv(ROOT / "data" / "reference" / "model_s_profile.csv", comment="#"))
     kl = ext["kepler_legacy"]
     w("## 4.5 External validation")
     w("")
@@ -786,8 +787,8 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
       f"{ms['reference_n_global']:.2f} for Model S with the same fitter); density-profile RMS {_pct(ms['rms'])}; "
       f"PSI = {ms['psi']:.3f}; central-pressure error {_pct(ms['central_value_error'])}. The density profiles agree "
       "closely (Figure 4.9) but delta_n exceeds the 0.25 consistency threshold, so the check is reported as "
-      "**not consistent**. Part of the index difference likely comes from fitting n to the coarse 47-point Model S "
-      "sample versus the 500-point MESA grid; this is a limitation of the bundled reference, not a fixed result.")
+      f"**not consistent**. Part of the index difference likely comes from fitting n to the coarse {model_s_points}-point "
+      "Model S sample versus the 500-point MESA grid; this is a limitation of the bundled reference, not a fixed result.")
     w(f"* **Kepler LEGACY** (Silva Aguirre et al. 2017): {kl['consistent']} of {kl['stars']} benchmark stars "
       f"consistent; mean |fractional mass offset| {_pct(kl['mean_abs_mass_offset'])}, mean combined mass/age RMS "
       f"{_pct(kl['mean_rms'])}. The catalogue has no internal profiles, so this is a fundamental-parameter check "
@@ -839,7 +840,8 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
       "unexplained physics was found in this sample.")
     w("6. **PINN generalisation** is limited to 1.5-3 Msun; low-mass stars are under-sampled (12 and 8 snapshots).")
     w("7. **PSI** is an operational definition, not a formula from the literature.")
-    w("8. **Model S reference** is a 47-point sample; delta_n vs Model S exceeds the consistency threshold.")
+    w(f"8. **Model S reference** is a {model_s_points}-point sample; delta_n vs Model S exceeds the consistency "
+      "threshold.")
     w("9. **PostgreSQL storage** is implemented and unit-tested, but its integration tests have not yet run against a "
       "live database.")
     w("")

@@ -3,12 +3,17 @@
 #   Science, 272, 1286, "The Current State of Solar Modeling".
 # Data file: cptrho.l5bi.d.15c, published by J. Christensen-Dalsgaard at
 #   https://users-phys.au.dk/~jcd/solar_models/ (accessed 2026-11-10).
-# This file is a sparse (33-point) resample of the full published radial
-# grid, spanning the center (r/R=0) to just above the photosphere
+# This file is a sparse 34-row subset of the 2482-row published radial
+# grid (each row copied unchanged from the source file), spanning the center (r/R=0) to just above the photosphere
 # (r/R=1.0007). It is sufficient for external-validation scoring against
 # the polytropic fits in this project; for higher-resolution comparisons,
 # download the full file from the URL above and point
 # external_validation.load_ssm_profile() at it instead.
+# Verified 2026-12-02 against a fresh download of cptrho.l5bi.d.15c: all 34
+# rows match a source row exactly in every column. The r/R = 0.2005158 row
+# previously carried Gamma_1 and T from the next row inward (r/R = 0.1996552);
+# it was corrected to the source values (Gamma_1 1.6681449, T 9.3653365e+06 K).
+# Neither column feeds the external-validation metrics (density and pressure do).
 # Columns: r_over_r, sound_speed_cm_s, rho_g_cm3, pressure_dyn_cm2, gamma1, temperature_k
 r_over_r,sound_speed_cm_s,rho_g_cm3,pressure_dyn_cm2,gamma1,temperature_k
 0.0000000,5.0465569e+07,1.5388936e+02,2.3492475e+17,1.6682847,1.5668470e+07
@@ -17,7 +22,7 @@ r_over_r,sound_speed_cm_s,rho_g_cm3,pressure_dyn_cm2,gamma1,temperature_k
 0.0465162,5.0929064e+07,1.3146883e+02,2.0440656e+17,1.6682432,1.4971230e+07
 0.1006654,5.0762458e+07,8.6883935e+01,1.3420967e+17,1.6681725,1.3061417e+07
 0.1028180,5.0709722e+07,8.5302234e+01,1.3149344e+17,1.6681641,1.2976402e+07
-0.2005158,4.5470161e+07,3.4755322e+01,4.3076512e+16,1.6681468,9.3927482e+06
+0.2005158,4.5470161e+07,3.4755322e+01,4.3076512e+16,1.6681449,9.3653365e+06
 0.2214917,4.4030418e+07,2.8124381e+01,3.2685910e+16,1.6681228,8.7263708e+06
 0.3006636,3.8951314e+07,1.1963180e+01,1.0882393e+16,1.6678864,6.7782516e+06
 0.3216402,3.7767377e+07,9.4521100e+00,8.0840957e+15,1.6677501,6.3678652e+06

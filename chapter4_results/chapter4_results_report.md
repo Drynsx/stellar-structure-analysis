@@ -1,6 +1,6 @@
 # Chapter 4 - Results
 
-*Generated 2026-12-01 by `scripts/build_chapter4_results.py` from commit `7a14318`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
+*Generated 2026-12-02 by `scripts/build_chapter4_results.py` from commit `8f39c36`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
 
 ## 4.0 Data actually analysed
 
@@ -310,7 +310,7 @@ Figure 4.8 - Test loss per seed for 1 and 4 heads; grey lines join runs with the
 
 Following Chapter 3, the computed results were compared with the Standard Solar Model and with asteroseismic benchmark stars using `stellar_analyzer.core.external_validation` (Table 4.12).
 
-* **Model S** vs the 1.0 Msun MESA-Web snapshot at 4.60 Gyr: delta_n = +0.616 (n_global 3.08 vs 2.47 for Model S with the same fitter); density-profile RMS 4.7%; PSI = 0.979; central-pressure error 2.2%. The density profiles agree closely (Figure 4.9) but delta_n exceeds the 0.25 consistency threshold, so the check is reported as **not consistent**. Part of the index difference likely comes from fitting n to the coarse 47-point Model S sample versus the 500-point MESA grid; this is a limitation of the bundled reference, not a fixed result.
+* **Model S** vs the 1.0 Msun MESA-Web snapshot at 4.60 Gyr: delta_n = +0.616 (n_global 3.08 vs 2.47 for Model S with the same fitter); density-profile RMS 4.7%; PSI = 0.979; central-pressure error 2.2%. The density profiles agree closely (Figure 4.9) but delta_n exceeds the 0.25 consistency threshold, so the check is reported as **not consistent**. Part of the index difference likely comes from fitting n to the coarse 34-point Model S sample versus the 500-point MESA grid; this is a limitation of the bundled reference, not a fixed result.
 * **Kepler LEGACY** (Silva Aguirre et al. 2017): 2 of 4 benchmark stars consistent; mean |fractional mass offset| 5.7%, mean combined mass/age RMS 9.8%. The catalogue has no internal profiles, so this is a fundamental-parameter check (mass, age) against the nearest-mass track (1.5 Msun) at the nearest age, limited by the coarse age sampling of that track.
 * **PSI status:** operational definition, not from a cited formula: PSI = 1 / (1 + RMS of log10(predicted/reference)) for Model S, and 1 / (1 + RMS of the fractional mass/age offsets) for Kepler LEGACY. Chapter 3 names PSI but gives no formula; replace this if the thesis adopts a sourced definition.
 
@@ -347,7 +347,7 @@ For Kepler rows, delta_n is the fractional mass offset and central_value_error t
 5. **Anomalies** are all evolved giants where the driver model over-predicts the deviation; no candidate with unexplained physics was found in this sample.
 6. **PINN generalisation** is limited to 1.5-3 Msun; low-mass stars are under-sampled (12 and 8 snapshots).
 7. **PSI** is an operational definition, not a formula from the literature.
-8. **Model S reference** is a 47-point sample; delta_n vs Model S exceeds the consistency threshold.
+8. **Model S reference** is a 34-point sample; delta_n vs Model S exceeds the consistency threshold.
 9. **PostgreSQL storage** is implemented and unit-tested, but its integration tests have not yet run against a live database.
 
 ## Files in this folder
