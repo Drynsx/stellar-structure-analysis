@@ -27,6 +27,7 @@ Copies of the evidence files the Chapter 4 numbers are read from.
 | `external_validation_summary.json` | `paper_report_data/04_part4_computational_implementation/validation/external_validation_summary.json` | External validation summary and PSI status |
 | `validation_summary.json` | `paper_report_data/04_part4_computational_implementation/validation/validation_summary.json` | Validation summary |
 | `results.json` | `outputs/loto_validation/results.json` | Leave-one-track-out results (multi-seed) |
+| `per_star_random_split_results.json` | `outputs/per_star_random_split/results.json` | Per-star loss on the random split (multi-seed) |
 | `attention_heads_comparison_dedup_12track_results.json` | `outputs/attention_heads_comparison_dedup_12track/results.json` | Attention-head comparison raw results |
 | `mesa_web_jobs_manifest.csv` | `data/raw/mesa_web_jobs_manifest.csv` | MESA-Web jobs, masses, duplicates |
 | `model_s_profile.csv` | `data/reference/model_s_profile.csv` | Model S reference sample |

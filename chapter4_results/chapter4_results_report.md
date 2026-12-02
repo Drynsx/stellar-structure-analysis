@@ -1,6 +1,6 @@
 # Chapter 4 - Results
 
-*Generated 2026-12-02 by `scripts/build_chapter4_results.py` from commit `53e1aca`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
+*Generated 2026-12-02 by `scripts/build_chapter4_results.py` from commit `adfdb90`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
 
 ## 4.0 Data actually analysed
 
@@ -274,23 +274,34 @@ The random split above places neighbouring snapshots of every star in both train
 * 5 of 9 held-out stars have a mean held-out data loss above the random-split baseline (0.8, 1, 1.2, 4, 5 Msun); mean over stars 0.2221 ± 0.0311, median 0.0312 ± 0.0104.
 * **The random-split test loss therefore overstates generalisation to unseen stars.**
 
+To separate a lack of coverage from a star the model cannot fit at all, the random-split loss was broken down by star (`outputs/per_star_random_split/`, the random-split models of seeds 0, 1, 2, retrained identically). Overall random-split test data loss 0.01753 ± 0.00821; median training loss over stars 0.01471.
+
+* The random-split test set contains 2/0/1 snapshots of the 0.8 Msun star; 5/1/0 snapshots of the 1 Msun star (per seed), so the random-split baseline hardly measures these stars.
+* 0.8 Msun has a training loss above the median star even when its snapshots are in training (0.2008 ± 0.1421 vs median 0.0147), so it is fitted worse than most stars whether seen or not.
+* 1 Msun has a training loss above the median star even when its snapshots are in training (0.1395 ± 0.1126 vs median 0.0147), so it is fitted worse than most stars whether seen or not.
+* 1.2 Msun is fitted at least as well as the average star when its snapshots are in training (test loss 0.01075), but its held-out loss is 13.5 ± 12.5x that, 6.0-28.0x across seeds: the model can represent this star, so the held-out failure points to missing coverage by neighbouring stars rather than to the star itself.
+* 4 Msun has a training loss above the median star even when its snapshots are in training (0.0249 ± 0.0172 vs median 0.0147), so it is fitted worse than most stars whether seen or not.
+* 5 Msun has a training loss above the median star even when its snapshots are in training (0.0450 ± 0.0028 vs median 0.0147), so it is fitted worse than most stars whether seen or not.
+
 ![Figure 4.7](figures/fig4_07_leave_one_track_out.png)
 
 Figure 4.7 - Held-out data loss relative to the random-split test data loss (log scale; mean ± sd over 3 seeds).
 
 Table 4.11 - Leave-one-track-out results, mean ± sd over 3 seeds (`tables/t4_13_leave_one_track_out.csv`)
 
-| held_out_star_msun | snapshots | position | data_loss_mean | data_loss_sd | physics_residual_mean | ratio_to_random_split_mean | ratio_to_random_split_sd | seeds_worse_than_random_split |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.8 | 9 | extrapolation | 1.34801 | 0.16149 | 0.9501 | 88.93 | 38.70 | 3/3 |
-| 1 | 8 | interpolation | 0.35009 | 0.25538 | 0.7534 | 21.02 | 17.97 | 3/3 |
-| 1.2 | 288 | interpolation | 0.12058 | 0.07259 | 0.9640 | 8.57 | 7.42 | 3/3 |
-| 1.5 | 292 | interpolation | 0.00984 | 0.00090 | 0.9776 | 0.64 | 0.26 | 0/3 |
-| 1.8 | 244 | interpolation | 0.01287 | 0.00152 | 0.9300 | 0.81 | 0.25 | 0/3 |
-| 2 | 225 | interpolation | 0.00971 | 0.00079 | 0.9426 | 0.63 | 0.24 | 0/3 |
-| 3 | 194 | interpolation | 0.01737 | 0.00609 | 0.9559 | 1.21 | 0.77 | 2/3 |
-| 4 | 173 | interpolation | 0.02952 | 0.01533 | 0.9490 | 1.66 | 0.31 | 3/3 |
-| 5 | 172 | extrapolation | 0.10087 | 0.10306 | 0.8674 | 7.59 | 9.25 | 3/3 |
+| held_out_star_msun | snapshots | position | data_loss_mean | data_loss_sd | physics_residual_mean | ratio_to_random_split_mean | ratio_to_random_split_sd | seeds_worse_than_random_split | seen_test_snapshots_per_seed | seen_train_data_loss_mean | seen_test_data_loss_mean | held_out_to_seen_ratio_mean |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.8 | 9 | extrapolation | 1.34801 | 0.16149 | 0.9501 | 88.93 | 38.70 | 3/3 | 2 0 1 | 0.20083 | 0.13676 | 12.6 |
+| 1 | 8 | interpolation | 0.35009 | 0.25538 | 0.7534 | 21.02 | 17.97 | 3/3 | 5 1 0 | 0.13949 | 0.21722 | 4.6 |
+| 1.2 | 288 | interpolation | 0.12058 | 0.07259 | 0.9640 | 8.57 | 7.42 | 3/3 | 47 43 47 | 0.01346 | 0.01075 | 13.5 |
+| 1.5 | 292 | interpolation | 0.00984 | 0.00090 | 0.9776 | 0.64 | 0.26 | 0/3 | 51 50 42 | 0.01255 | 0.01535 | 0.9 |
+| 1.8 | 244 | interpolation | 0.01287 | 0.00152 | 0.9300 | 0.81 | 0.25 | 0/3 | 30 35 32 | 0.01309 | 0.00974 | 1.4 |
+| 2 | 225 | interpolation | 0.00971 | 0.00079 | 0.9426 | 0.63 | 0.24 | 0/3 | 32 27 39 | 0.01398 | 0.01200 | 0.9 |
+| 3 | 194 | interpolation | 0.01737 | 0.00609 | 0.9559 | 1.21 | 0.77 | 2/3 | 23 31 29 | 0.01471 | 0.02416 | 1.7 |
+| 4 | 173 | interpolation | 0.02952 | 0.01533 | 0.9490 | 1.66 | 0.31 | 3/3 | 25 27 33 | 0.02492 | 0.01868 | 2.1 |
+| 5 | 172 | extrapolation | 0.10087 | 0.10306 | 0.8674 | 7.59 | 9.25 | 3/3 | 26 27 18 | 0.04497 | 0.02821 | 7.0 |
+
+`seen_*` columns: the same star when its snapshots are in the random split (training and test loss, test snapshots per seed); `held_out_to_seen_ratio` = held-out loss / that test loss, same seed.
 
 ### 4.4.3 Number of attention heads
 
@@ -366,7 +377,7 @@ For Kepler rows, delta_n is the fractional mass offset and central_value_error t
 3. **Piecewise vs global chi^2** are not computed on the same quantity (Section 4.1.3).
 4. **Hydrostatic check:** 46 of 75 regridded profiles fail the 5% criterion.
 5. **Anomalies** are all evolved giants where the driver model over-predicts the deviation; no candidate with unexplained physics was found in this sample.
-6. **PINN generalisation** to an unseen star is worse than the random-split test loss suggests for 5 of 9 stars (Section 4.4.2); under-sampled stars (0.8 Msun: 9; 1 Msun: 8 snapshots) give noisy estimates.
+6. **PINN generalisation** to an unseen star is worse than the random-split test loss suggests for 5 of 9 stars (Section 4.4.2); under-sampled stars (0.8 Msun: 9; 1 Msun: 8 snapshots) give noisy estimates; these stars also have a training loss above the median star when their snapshots are in training.
 7. **PSI** is an operational definition, not a formula from the literature.
 8. **Model S reference** is a 34-point sample; delta_n vs Model S exceeds the consistency threshold.
 9. **PostgreSQL storage** is implemented and unit-tested, but its integration tests have not yet run against a live database.
