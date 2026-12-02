@@ -10,7 +10,8 @@
     "psi": 0.979341286736677,
     "central_value_error": 0.021625357891814464,
     "consistent": false,
-    "reference_n_global": 2.468653010321159
+    "reference_n_global": 2.468653010321159,
+    "consistency_threshold": 0.25
   },
   "kepler_legacy": {
     "stars": 4,

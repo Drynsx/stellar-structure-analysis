@@ -85,6 +85,14 @@ def _md_table(frame: pd.DataFrame, floatfmt: dict[str, str] | None = None) -> st
     return "\n".join([header, rule, *rows])
 
 
+def _grid_points(frame: pd.DataFrame) -> int:
+    """Radial points per regridded profile, read from the evidence package (must be one value)."""
+    values = frame["n_points_processed"].unique()
+    if len(values) != 1:
+        raise ValueError(f"profiles are regridded to different lengths: {sorted(values)}")
+    return int(values[0])
+
+
 def _save(fig, name: str) -> str:
     fig.savefig(FIGURES / name, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -97,7 +105,7 @@ def load() -> dict:
     src = pd.read_csv(P1 / "source_manifest.csv")
     frame = (
         src[["star_id", "track_id", "profile_number", "initial_mass_msun", "mass_msun", "age_years", "evolution_stage"]]
-        .merge(pd.read_csv(P1 / "global_parameters.csv")[["star_id", "radius_rsun", "teff_k", "luminosity_lsun"]], on="star_id")
+        .merge(pd.read_csv(P1 / "global_parameters.csv")[["star_id", "radius_rsun", "teff_k", "luminosity_lsun", "n_points_processed"]], on="star_id")
         .merge(pd.read_csv(P1 / "global_fits.csv")[["star_id", "n_global", "reduced_chi2"]], on="star_id")
         .merge(pd.read_csv(P1 / "piecewise_fits.csv")[["star_id", "n_core", "n_rad", "n_conv", "chi2_piecewise", "success"]]
                .rename(columns={"success": "piecewise_success"}), on="star_id")
@@ -442,7 +450,7 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
       "and differ only in profile cadence, so they are treated as one star wherever stars are counted.")
     w("")
     w(f"* **Evidence package (Sections 4.1-4.3):** {len(f)} snapshots, at most 8 evenly spaced in model number per "
-      "track, each regridded to 500 radial points.")
+      f"track, each regridded to {_grid_points(f)} radial points.")
     w(f"* **PINN dataset (Section 4.4):** {sum(m['split_sizes'].values())} snapshots (every snapshot of every track "
       "younger than 14 Gyr).")
     w(f"* **Excluded:** of the {rec['n_total']} screened snapshots, {age_ex['count']} are older than 14 Gyr "
@@ -786,9 +794,9 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
       f"delta_n = {ms['delta_n']:+.3f} (n_global {ms['reference_n_global'] + ms['delta_n']:.2f} vs "
       f"{ms['reference_n_global']:.2f} for Model S with the same fitter); density-profile RMS {_pct(ms['rms'])}; "
       f"PSI = {ms['psi']:.3f}; central-pressure error {_pct(ms['central_value_error'])}. The density profiles agree "
-      "closely (Figure 4.9) but delta_n exceeds the 0.25 consistency threshold, so the check is reported as "
+      f"closely (Figure 4.9) but delta_n exceeds the {ms['consistency_threshold']:g} consistency threshold, so the check is reported as "
       f"**not consistent**. Part of the index difference likely comes from fitting n to the coarse {model_s_points}-point "
-      "Model S sample versus the 500-point MESA grid; this is a limitation of the bundled reference, not a fixed result.")
+      f"Model S sample versus the {_grid_points(f)}-point MESA grid; this is a limitation of the bundled reference, not a fixed result.")
     w(f"* **Kepler LEGACY** (Silva Aguirre et al. 2017): {kl['consistent']} of {kl['stars']} benchmark stars "
       f"consistent; mean |fractional mass offset| {_pct(kl['mean_abs_mass_offset'])}, mean combined mass/age RMS "
       f"{_pct(kl['mean_rms'])}. The catalogue has no internal profiles, so this is a fundamental-parameter check "
@@ -857,7 +865,7 @@ SOURCE_FILES = [
     (P1 / "global_fits.csv", "Global n fits per snapshot"),
     (P1 / "piecewise_fits.csv", "Piecewise fits per snapshot"),
     (P1 / "internal_consistency.csv", "Global vs local n, chi^2 comparison"),
-    (P1 / "local_indices.csv", "n_local(r) for every snapshot (500 points each)"),
+    (P1 / "local_indices.csv", "n_local(r) for every snapshot ({n_points} points each)"),
     (P1 / "local_n_error_propagation.csv", "n_local with propagated uncertainty"),
     (P1 / "bootstrap_protocol.json", "Bootstrap sigma_n per snapshot (1000 resamples)"),
     (P1 / "global_parameters.csv", "Mass, radius, Teff, L, age, stage per snapshot"),
@@ -909,9 +917,10 @@ def main() -> None:
             if target.exists():
                 target = SOURCE / f"{path.parent.name}_{path.name}"
             shutil.copy2(path, target)
-            index.append(f"| `{target.name}` | `{path.relative_to(ROOT).as_posix()}` | {description} |")
+            index.append(f"| `{target.name}` | `{path.relative_to(ROOT).as_posix()}` | "
+                         f"{description.format(n_points=_grid_points(data['frame']))} |")
     index += ["", "Not copied (large): `paper_report_data/02_part2_physical_deviations/radial_deviation_profiles.csv` "
-              "(driver profiles, 500 points x every snapshot) and the per-snapshot radial profiles in "
+              f"(driver profiles, {_grid_points(data['frame'])} points x every snapshot) and the per-snapshot radial profiles in "
               "`paper_report_data/01_part1_polytropic_indices/profiles/`."]
     (SOURCE / "INDEX.md").write_text("\n".join(index) + "\n", encoding="utf-8")
 

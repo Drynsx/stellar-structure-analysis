@@ -581,7 +581,8 @@ def _external_validation(jobs: list[Path], validation_dir: Path) -> dict:
         "psi_status": PSI_STATUS,
         "model_s": {key: rows[0][key] for key in ("computed_track", "computed_profile_number", "computed_age_gyr",
                                                     "delta_n", "rms", "psi", "central_value_error", "consistent",
-                                                    "reference_n_global")},
+                                                    "reference_n_global")}
+        | {"consistency_threshold": model_s["details"]["consistency_threshold"]},
         "kepler_legacy": {
             "stars": len(kepler_rows),
             "consistent": sum(bool(row["consistent"]) for row in kepler_rows),

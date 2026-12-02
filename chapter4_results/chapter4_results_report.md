@@ -1,6 +1,6 @@
 # Chapter 4 - Results
 
-*Generated 2026-12-02 by `scripts/build_chapter4_results.py` from commit `8f39c36`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
+*Generated 2026-12-02 by `scripts/build_chapter4_results.py` from commit `d3734ee`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
 
 ## 4.0 Data actually analysed
 
