@@ -1267,7 +1267,7 @@ Important interpretation notes:
             "training_command": ".venv\\Scripts\\python.exe -m stellar_analyzer train-pinn --config configs\\pinn_training.json",
             "leave_one_track_out": _optional_json(PROJECT_ROOT / "outputs" / "leave_one_track_out" / "results.json"),
             "attention_heads_comparison": _optional_json(
-                PROJECT_ROOT / "outputs" / "attention_heads_comparison" / "results.json"),
+                PROJECT_ROOT / "outputs" / "attention_heads_comparison_dedup_12track" / "results.json"),
         },
     )
     _write_json(

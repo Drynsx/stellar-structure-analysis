@@ -1,7 +1,7 @@
 """Build chapter4_results/: the Chapter 4 (results) report with every table and figure it cites.
 
 Everything is computed from the versioned evidence (paper_report_data/, outputs/leave_one_track_out/,
-outputs/attention_heads_comparison/, models/pinn_checkpoint.pt) so no number in the report is typed by
+outputs/attention_heads_comparison_dedup_12track/, models/pinn_checkpoint.pt) so no number in the report is typed by
 hand. Re-run after scripts/build_paper_report_data.py:
 
     .venv\\Scripts\\python.exe scripts\\build_chapter4_results.py
@@ -237,10 +237,23 @@ def build_tables(d: dict) -> dict[str, pd.DataFrame]:
             "held_out_delta_n_mse", "held_out_profile_mse", "held_out_to_random_split_ratio", "mass_position",
         ]]
     if d["heads"]:
-        runs = pd.DataFrame(d["heads"]["runs"])
+        h = d["heads"]
+        runs = pd.DataFrame(h["random_split"]["runs"])
         t["t4_14_attention_heads"] = runs.pivot_table(index="seed", columns="num_heads", values="test_loss").reset_index()
         t["t4_14_attention_heads"].columns = ["seed"] + [f"test_loss_{c}_head{'s' if c > 1 else ''}"
                                                          for c in t["t4_14_attention_heads"].columns[1:]]
+        loto_h = h["leave_one_track_out"]
+        counts = pd.DataFrame(loto_h["runs"]).groupby("held_out_initial_mass_msun")["held_out_snapshots"].first()
+        rows = []
+        for mass in loto_h["held_out_masses"]:
+            row = {"held_out_initial_mass_msun": mass, "held_out_snapshots": int(counts[mass])}
+            for heads in h["heads"]:
+                stat = loto_h["summary"][str(heads)]["per_star"][f"{mass:g}"]
+                label = f"{heads}_head{'s' if heads > 1 else ''}"
+                row[f"held_out_loss_mean_{label}"] = stat["mean"]
+                row[f"held_out_loss_sd_{label}"] = stat["std"]
+            rows.append(row)
+        t["t4_14b_attention_heads_held_out"] = pd.DataFrame(rows)
     t["t4_15_external_validation"] = d["external_rows"].drop(columns=["metric_meaning"])
     return t
 
@@ -369,18 +382,25 @@ def build_figures(d: dict) -> dict[str, str]:
 
     # 4.8 attention heads, paired by seed
     if d["heads"]:
-        runs = pd.DataFrame(d["heads"]["runs"]).pivot_table(index="seed", columns="num_heads", values="test_loss")
-        fig, ax = plt.subplots(figsize=(5.5, 3.6))
-        cols = list(runs.columns)
-        for seed, row in runs.iterrows():
-            ax.plot(range(len(cols)), row.to_numpy(), "-", color="#bbbbbb", lw=1, zorder=1)
-        for k, c in enumerate(cols):
-            ax.scatter(np.full(len(runs), k), runs[c], s=40, color=SLOTS[k], edgecolor="white", zorder=3,
-                       label=f"{c} head{'s' if c > 1 else ''}")
-        ax.set_xticks(range(len(cols)), [f"{c} head{'s' if c > 1 else ''}" for c in cols])
-        ax.set_xlim(-0.5, len(cols) - 0.5)
-        ax.set_ylabel("Test loss")
-        ax.set_title("Attention heads, paired by seed")
+        h = d["heads"]
+        random_runs = pd.DataFrame(h["random_split"]["runs"]).pivot_table(index="seed", columns="num_heads",
+                                                                          values="test_loss")
+        held_out = pd.DataFrame(h["leave_one_track_out"]["summary"]).loc["per_seed_mean_over_stars"]
+        held_out = pd.DataFrame({int(k): pd.Series(v).rename(int) for k, v in held_out.items()})
+        fig, axes = plt.subplots(1, 2, figsize=(9, 3.6))
+        for ax, runs, ylabel, title in [
+            (axes[0], random_runs, "Test loss", "Random split, paired by seed"),
+            (axes[1], held_out, "Held-out loss, mean over stars", "Held-out stars, paired by seed"),
+        ]:
+            cols = list(runs.columns)
+            for _, row in runs.iterrows():
+                ax.plot(range(len(cols)), row.to_numpy(), "-", color="#bbbbbb", lw=1, zorder=1)
+            for k, c in enumerate(cols):
+                ax.scatter(np.full(len(runs), k), runs[c], s=40, color=SLOTS[k], edgecolor="white", zorder=3)
+            ax.set_xticks(range(len(cols)), [f"{c} head{'s' if c > 1 else ''}" for c in cols])
+            ax.set_xlim(-0.5, len(cols) - 0.5)
+            ax.set_ylabel(ylabel)
+            ax.set_title(title)
         figs["heads"] = _save(fig, "fig4_08_attention_heads.png")
 
     # 4.9 Model S vs MESA 1 Msun density profile
@@ -761,24 +781,61 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
         w("")
     if d["heads"]:
         h = d["heads"]
-        pair = next(iter(h["paired_comparison"].values()))
-        s = h["summary"]
+        rs, lo = h["random_split"], h["leave_one_track_out"]
+        lo_heads, hi_heads = min(h["heads"]), max(h["heads"])
+        key = f"{hi_heads}_vs_{lo_heads}"
+        s = rs["summary"]
+        pair = rs["paired_comparison"][key]["test_loss"]
+        mean_pair = lo["paired_comparison"][key]["mean_over_stars"]
+        median_pair = lo["paired_comparison"][key]["median_over_stars"]
+        lo_s = lo["summary"]
+        n_seeds = len(h["seeds"])
+        p_values = [pair["paired_t_p_value"], mean_pair["paired_t_p_value"], median_pair["paired_t_p_value"]]
         w("### 4.4.3 Number of attention heads")
         w("")
-        w(f"Chapter 3 specifies a multi-head attention layer. With the same configuration and five seeds (same seed = "
-          f"same split), 1 head gave test loss {_f(s['1']['test_loss']['mean'], 4)} +/- {_f(s['1']['test_loss']['std'], 4)} "
-          f"and 4 heads {_f(s['4']['test_loss']['mean'], 4)} +/- {_f(s['4']['test_loss']['std'], 4)}; paired by seed, "
-          f"4 heads were better on {pair['seeds_where_more_heads_is_better']}/{len(pair['seeds'])} seeds, mean "
-          f"difference {pair['mean_test_loss_difference']:+.4f}, paired t-test p = {pair['paired_t_p_value']:.2f}. "
-          "There is no significant benefit from more heads, so the final model uses one head; the layer supports "
-          "any head count (`num_heads` in `configs/pinn_training.json`).")
+        w(f"Chapter 3 specifies a multi-head attention layer. {lo_heads} and {hi_heads} heads were compared with the "
+          f"same configuration and {n_seeds} seeds (same seed = same split for both head counts) on the "
+          f"{h['dataset_check']['samples']}-snapshot dataset, on the random split and with each of the "
+          f"{len(lo['held_out_masses'])} stars held out in turn.")
+        w("")
+        w(f"* Random split: {lo_heads} head gave test loss {_f(s[str(lo_heads)]['test_loss']['mean'], 4)} +/- "
+          f"{_f(s[str(lo_heads)]['test_loss']['std'], 4)} and {hi_heads} heads "
+          f"{_f(s[str(hi_heads)]['test_loss']['mean'], 4)} +/- {_f(s[str(hi_heads)]['test_loss']['std'], 4)}; "
+          f"paired by seed, {hi_heads} heads were better on {pair['seeds_where_more_heads_is_better']}/"
+          f"{len(pair['seeds'])} seeds, mean difference {pair['mean_difference']:+.4f}, paired t-test "
+          f"p = {pair['paired_t_p_value']:.2f}.")
+        w(f"* Held-out stars: mean held-out loss over stars {_f(lo_s[str(lo_heads)]['mean_over_stars']['mean'], 4)} "
+          f"+/- {_f(lo_s[str(lo_heads)]['mean_over_stars']['std'], 4)} ({lo_heads} head) and "
+          f"{_f(lo_s[str(hi_heads)]['mean_over_stars']['mean'], 4)} +/- "
+          f"{_f(lo_s[str(hi_heads)]['mean_over_stars']['std'], 4)} ({hi_heads} heads); paired difference "
+          f"{mean_pair['mean_difference']:+.4f}, {hi_heads} heads better on "
+          f"{mean_pair['seeds_where_more_heads_is_better']}/{len(mean_pair['seeds'])} seeds, "
+          f"p = {mean_pair['paired_t_p_value']:.2f}. Median over stars: paired difference "
+          f"{median_pair['mean_difference']:+.4f}, better on {median_pair['seeds_where_more_heads_is_better']}/"
+          f"{len(median_pair['seeds'])} seeds, p = {median_pair['paired_t_p_value']:.2f}.")
+        w("")
+        verdict = ("No difference is significant at p < 0.05" if min(p_values) >= 0.05
+                   else "At least one difference is significant at p < 0.05")
+        w(f"{verdict}, so more heads give no demonstrated benefit and the final model uses "
+          f"{json.loads((ROOT / 'configs' / 'pinn_training.json').read_text(encoding='utf-8'))['num_heads']} head; "
+          "the layer supports any head count (`num_heads` in `configs/pinn_training.json`).")
         w("")
         if "heads" in figs:
             w(f"![Figure 4.8]({figs['heads']})")
             w("")
-            w("Figure 4.8 - Test loss per seed for 1 and 4 heads; grey lines join runs with the same split.")
+            w("Figure 4.8 - Loss per seed for each head count on the random split (left) and held out stars, mean "
+              "over stars (right); grey lines join runs with the same seed.")
             w("")
+        w("Table 4.12 - Random-split test loss per seed (`tables/t4_14_attention_heads.csv`)")
+        w("")
         w(_md_table(t["t4_14_attention_heads"], {c: ".5f" for c in t["t4_14_attention_heads"].columns[1:]} | {"seed": "g"}))
+        w("")
+        w(f"Table 4.13 - Held-out loss per star, mean and sd over {n_seeds} seeds "
+          "(`tables/t4_14b_attention_heads_held_out.csv`)")
+        w("")
+        hb = t["t4_14b_attention_heads_held_out"]
+        w(_md_table(hb, {c: ".5f" for c in hb.columns if c.startswith("held_out_loss")}
+                    | {"held_out_initial_mass_msun": "g"}))
         w("")
 
     # ---- 4.5
@@ -788,7 +845,7 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w("## 4.5 External validation")
     w("")
     w("Following Chapter 3, the computed results were compared with the Standard Solar Model and with asteroseismic "
-      "benchmark stars using `stellar_analyzer.core.external_validation` (Table 4.12).")
+      "benchmark stars using `stellar_analyzer.core.external_validation` (Table 4.14).")
     w("")
     w(f"* **Model S** vs the 1.0 Msun MESA-Web snapshot at {ms['computed_age_gyr']:.2f} Gyr: "
       f"delta_n = {ms['delta_n']:+.3f} (n_global {ms['reference_n_global'] + ms['delta_n']:.2f} vs "
@@ -809,7 +866,7 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
         w("")
         w("Figure 4.9 - Density profile of the solar-age MESA-Web model and Model S.")
         w("")
-    w("Table 4.12 - External validation (`tables/t4_15_external_validation.csv`)")
+    w("Table 4.14 - External validation (`tables/t4_15_external_validation.csv`)")
     w("")
     w(_md_table(t["t4_15_external_validation"][["benchmark_id", "computed_track", "computed_profile_number",
                                                 "computed_age_gyr", "delta_n", "rms", "psi", "central_value_error",
@@ -885,7 +942,7 @@ SOURCE_FILES = [
     (P4 / "validation" / "external_validation_summary.json", "External validation summary and PSI status"),
     (P4 / "validation" / "validation_summary.json", "Validation summary"),
     (ROOT / "outputs" / "leave_one_track_out" / "results.json", "Leave-one-track-out raw results"),
-    (ROOT / "outputs" / "attention_heads_comparison" / "results.json", "Attention-head comparison raw results"),
+    (ROOT / "outputs" / "attention_heads_comparison_dedup_12track" / "results.json", "Attention-head comparison raw results"),
     (ROOT / "data" / "raw" / "mesa_web_jobs_manifest.csv", "MESA-Web jobs, masses, duplicates"),
     (ROOT / "data" / "reference" / "model_s_profile.csv", "Model S reference sample"),
     (ROOT / "data" / "reference" / "kepler_legacy_sample.csv", "Kepler LEGACY reference sample"),
