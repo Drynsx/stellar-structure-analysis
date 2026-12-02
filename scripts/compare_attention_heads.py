@@ -40,7 +40,7 @@ if str(ROOT) not in sys.path:
 
 from stellar_analyzer.ml.pinn_model import TrainingConfig, load_training_dataset, train_pinn  # noqa: E402
 from stellar_analyzer.ml.track_holdout import (  # noqa: E402
-    DEFAULT_MANIFEST, holdout_split, read_job_masses, star_groups,
+    DEFAULT_MANIFEST, check_no_duplicate_snapshots, holdout_split, read_job_masses, star_groups,
 )
 
 
@@ -58,17 +58,6 @@ def _paired(ref: dict, alt: dict) -> dict:
             float(diff.std(ddof=1)) if len(keys) > 1 else 0.0,
             "seeds_where_more_heads_is_better": int(np.sum(diff < 0)),
             "paired_t_p_value": None if test is None else float(test.pvalue)}
-
-
-def check_no_duplicate_snapshots(path: Path) -> dict:
-    with np.load(path, allow_pickle=False) as data:
-        rows = np.concatenate([data["features"].reshape(len(data["features"]), -1),
-                               data["profiles"].reshape(len(data["profiles"]), -1)], axis=1)
-        pairs = list(zip(data["job_index"].tolist(), data["profile_number"].tolist()))
-    distinct_rows = len({hashlib.sha256(row.tobytes()).digest() for row in rows})
-    if distinct_rows != len(rows) or len(set(pairs)) != len(pairs):
-        raise SystemExit(f"{path}: {len(rows) - distinct_rows} duplicate snapshot rows; rebuild the dataset first")
-    return {"samples": len(rows), "duplicate_snapshot_rows": 0, "duplicate_job_profile_pairs": 0}
 
 
 def main() -> None:

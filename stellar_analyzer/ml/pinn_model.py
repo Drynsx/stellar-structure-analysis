@@ -247,6 +247,45 @@ def _evaluate(model, loader, device, mse):
     return float(np.mean(losses))
 
 
+def evaluate_loss_components(model, dataset, indices, device, lambda_physics: float,
+                             batch_size: int = 64) -> dict[str, float]:
+    """Data and physics parts of the loss on ``indices``, in float32 without autocast.
+
+    ``data_loss`` = MSE(delta_n) + MSE(profiles), the same quantity as the
+    ``test_loss`` returned by :func:`train_pinn`. ``physics_residual`` is the
+    Lane-Emden residual of :func:`physics_residual_loss` (needs autograd through
+    the radius input, so gradients are on, but no parameter is updated).
+    ``total_loss`` = data_loss + lambda_physics * physics_residual, the
+    training objective.
+    """
+
+    _require_torch()
+    model.to(device).eval()
+    indices = list(map(int, indices))
+    loader = DataLoader(Subset(dataset, indices), batch_size=batch_size)
+    delta_sq = profile_sq = physics_sum = 0.0
+    delta_count = profile_count = samples = 0
+    for batch in loader:
+        batch = {key: value.to(device) for key, value in batch.items()}
+        features, radius = build_differentiable_features(batch["features"])
+        prediction = model(features)
+        physics = physics_residual_loss(radius, prediction["profiles"][..., 0], batch["n_index"])
+        size = batch["features"].shape[0]
+        # Every sample has the same radial grid, so per-batch means weighted by
+        # sample count give the exact mean over all samples.
+        physics_sum += float(physics.detach().cpu()) * size
+        samples += size
+        delta_sq += float(torch.sum((prediction["delta_n"].detach() - batch["delta_n"]) ** 2).cpu())
+        profile_sq += float(torch.sum((prediction["profiles"].detach() - batch["profiles"]) ** 2).cpu())
+        delta_count += batch["delta_n"].numel()
+        profile_count += batch["profiles"].numel()
+    delta_mse, profile_mse = delta_sq / delta_count, profile_sq / profile_count
+    physics_residual = physics_sum / samples
+    return {"data_loss": delta_mse + profile_mse, "delta_n_mse": delta_mse, "profile_mse": profile_mse,
+            "physics_residual": physics_residual,
+            "total_loss": delta_mse + profile_mse + lambda_physics * physics_residual}
+
+
 def train_pinn(
     dataset,
     config: TrainingConfig | None = None,

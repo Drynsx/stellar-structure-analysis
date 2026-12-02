@@ -55,10 +55,70 @@ def star_groups(dataset_path: str | Path, job_masses: dict[str, float]) -> dict[
     return dict(sorted(groups.items()))
 
 
+def check_no_duplicate_snapshots(dataset_path: str | Path) -> dict:
+    """Refuse a dataset in which a snapshot row or a (job, profile) pair appears twice."""
+
+    import hashlib
+
+    with np.load(dataset_path, allow_pickle=False) as data:
+        rows = np.concatenate([data["features"].reshape(len(data["features"]), -1),
+                               data["profiles"].reshape(len(data["profiles"]), -1)], axis=1)
+        pairs = list(zip(data["job_index"].tolist(), data["profile_number"].tolist()))
+    duplicate_rows = len(rows) - len({hashlib.sha256(row.tobytes()).digest() for row in rows})
+    duplicate_pairs = len(pairs) - len(set(pairs))
+    if duplicate_rows or duplicate_pairs:
+        raise ValueError(f"{dataset_path}: {duplicate_rows} duplicate snapshot rows and {duplicate_pairs} "
+                         "duplicate (job, profile) pairs; rebuild the dataset first")
+    return {"samples": len(rows), "duplicate_snapshot_rows": 0, "duplicate_job_profile_pairs": 0}
+
+
+class StarLeakageError(RuntimeError):
+    """A held-out star's snapshot reached the training or validation set."""
+
+
+def assert_no_star_leakage(
+    groups: dict[float, list[int]], held_out_mass: float,
+    train: list[int], validation: list[int], test: list[int],
+) -> None:
+    """Fail loudly unless the split is by star.
+
+    Raises (not ``assert``, so ``python -O`` cannot strip it) when any snapshot
+    of the held-out star is in train or validation, when test holds anything but
+    that star's snapshots, or when train and validation overlap.
+    """
+
+    star_of = {i: mass for mass, idx in groups.items() for i in idx}
+    held = set(groups[held_out_mass])
+    for name, part in (("train", train), ("validation", validation)):
+        leaked = sorted(i for i in part if star_of.get(i) == held_out_mass or i in held)
+        if leaked:
+            raise StarLeakageError(f"held-out star {held_out_mass:g} Msun has {len(leaked)} snapshots in "
+                                   f"the {name} set (first: {leaked[:5]})")
+    if set(test) != held:
+        raise StarLeakageError(f"test set is not exactly the {held_out_mass:g} Msun star's snapshots")
+    if set(train) & set(validation):
+        raise StarLeakageError("train and validation sets overlap")
+
+
 def holdout_split(
     groups: dict[float, list[int]], held_out_mass: float, validation_fraction: float, seed: int,
 ) -> tuple[list[int], list[int], list[int]]:
-    """(train, validation, test) indices with every snapshot of one star in test."""
+    """(train, validation, test) indices with every snapshot of one star in test.
+
+    Validation (early stopping and best-epoch selection in ``train_pinn``) is a
+    random slice of the *training* stars only, so the held-out star never takes
+    part in model selection.
+
+    Normalisation: the PINN has no fitted scaling statistics. Input features use
+    fixed constants (Teff/1e4, age/10, analytic radial terms; see
+    ``build_input_features``), delta_n uses the fixed sign-log transform, and
+    each profile target is scaled by that snapshot's own central density and
+    pressure (``training_data.build_model_tensors``). No mean, standard
+    deviation or range is computed over the dataset, so nothing about the
+    held-out star can enter training through normalisation.
+    ``tests/test_loto_validation.py`` checks this by poisoning the held-out
+    star with NaN and checking that training and validation stay finite.
+    """
 
     test = sorted(groups[held_out_mass])
     pool = np.array(sorted(i for mass, idx in groups.items() if mass != held_out_mass for i in idx))
@@ -66,6 +126,7 @@ def holdout_split(
     val_count = max(1, round(len(pool) * validation_fraction))
     validation = sorted(pool[order[:val_count]].tolist())
     train = sorted(pool[order[val_count:]].tolist())
+    assert_no_star_leakage(groups, held_out_mass, train, validation, test)
     return train, validation, test
 
 
