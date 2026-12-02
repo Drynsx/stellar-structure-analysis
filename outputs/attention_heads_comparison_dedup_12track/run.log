@@ -1,0 +1,90 @@
+[random] heads=1 seed=0 val=0.01401 test=0.01205 (196s)
+[holdout] heads=1 seed=0 star=0.8 Msun loss=1.33580 (279s)
+[holdout] heads=1 seed=0 star=1 Msun loss=0.48077 (142s)
+[holdout] heads=1 seed=0 star=1.2 Msun loss=0.20440 (233s)
+[holdout] heads=1 seed=0 star=1.5 Msun loss=0.00941 (138s)
+[holdout] heads=1 seed=0 star=1.8 Msun loss=0.01122 (118s)
+[holdout] heads=1 seed=0 star=2 Msun loss=0.00902 (193s)
+[holdout] heads=1 seed=0 star=3 Msun loss=0.02397 (96s)
+[holdout] heads=1 seed=0 star=4 Msun loss=0.01598 (228s)
+[holdout] heads=1 seed=0 star=5 Msun loss=0.21986 (133s)
+[random] heads=1 seed=1 val=0.03715 test=0.02697 (42s)
+[holdout] heads=1 seed=1 star=0.8 Msun loss=1.19297 (194s)
+[holdout] heads=1 seed=1 star=1 Msun loss=0.51368 (34s)
+[holdout] heads=1 seed=1 star=1.2 Msun loss=0.07805 (208s)
+[holdout] heads=1 seed=1 star=1.5 Msun loss=0.00924 (222s)
+[holdout] heads=1 seed=1 star=1.8 Msun loss=0.01420 (75s)
+[holdout] heads=1 seed=1 star=2 Msun loss=0.00952 (187s)
+[holdout] heads=1 seed=1 star=3 Msun loss=0.01196 (188s)
+[holdout] heads=1 seed=1 star=4 Msun loss=0.04616 (90s)
+[holdout] heads=1 seed=1 star=5 Msun loss=0.04313 (114s)
+[random] heads=1 seed=2 val=0.02138 test=0.01357 (63s)
+[holdout] heads=1 seed=2 star=0.8 Msun loss=1.51526 (131s)
+[holdout] heads=1 seed=2 star=1 Msun loss=0.05581 (260s)
+[holdout] heads=1 seed=2 star=1.2 Msun loss=0.07930 (72s)
+[holdout] heads=1 seed=2 star=1.5 Msun loss=0.01087 (100s)
+[holdout] heads=1 seed=2 star=1.8 Msun loss=0.01320 (77s)
+[holdout] heads=1 seed=2 star=2 Msun loss=0.01058 (117s)
+[holdout] heads=1 seed=2 star=3 Msun loss=0.01618 (66s)
+[holdout] heads=1 seed=2 star=4 Msun loss=0.02642 (158s)
+[holdout] heads=1 seed=2 star=5 Msun loss=0.03963 (154s)
+[random] heads=4 seed=0 val=0.01389 test=0.01474 (164s)
+[holdout] heads=4 seed=0 star=0.8 Msun loss=1.55403 (312s)
+[holdout] heads=4 seed=0 star=1 Msun loss=0.67725 (87s)
+[holdout] heads=4 seed=0 star=1.2 Msun loss=0.11974 (217s)
+[holdout] heads=4 seed=0 star=1.5 Msun loss=0.01911 (74s)
+[holdout] heads=4 seed=0 star=1.8 Msun loss=0.01599 (68s)
+[holdout] heads=4 seed=0 star=2 Msun loss=0.01432 (84s)
+[holdout] heads=4 seed=0 star=3 Msun loss=0.01565 (158s)
+[holdout] heads=4 seed=0 star=4 Msun loss=0.03280 (87s)
+[holdout] heads=4 seed=0 star=5 Msun loss=0.59044 (83s)
+[random] heads=4 seed=1 val=0.02455 test=0.01252 (192s)
+[holdout] heads=4 seed=1 star=0.8 Msun loss=1.25471 (159s)
+[holdout] heads=4 seed=1 star=1 Msun loss=0.27379 (58s)
+[holdout] heads=4 seed=1 star=1.2 Msun loss=0.07199 (76s)
+[holdout] heads=4 seed=1 star=1.5 Msun loss=0.00885 (199s)
+[holdout] heads=4 seed=1 star=1.8 Msun loss=0.00803 (183s)
+[holdout] heads=4 seed=1 star=2 Msun loss=0.01256 (82s)
+[holdout] heads=4 seed=1 star=3 Msun loss=0.01582 (88s)
+[holdout] heads=4 seed=1 star=4 Msun loss=0.04344 (83s)
+[holdout] heads=4 seed=1 star=5 Msun loss=0.06706 (92s)
+[random] heads=4 seed=2 val=0.01488 test=0.01153 (143s)
+[holdout] heads=4 seed=2 star=0.8 Msun loss=1.45495 (195s)
+[holdout] heads=4 seed=2 star=1 Msun loss=0.98032 (201s)
+[holdout] heads=4 seed=2 star=1.2 Msun loss=0.08667 (146s)
+[holdout] heads=4 seed=2 star=1.5 Msun loss=0.01005 (113s)
+[holdout] heads=4 seed=2 star=1.8 Msun loss=0.00792 (2045s)
+[holdout] heads=4 seed=2 star=2 Msun loss=0.01393 (77s)
+[holdout] heads=4 seed=2 star=3 Msun loss=0.01521 (205s)
+[holdout] heads=4 seed=2 star=4 Msun loss=0.03828 (155s)
+[holdout] heads=4 seed=2 star=5 Msun loss=0.05528 (159s)
+Dataset `data/processed/pinn_dataset.npz` (1605 snapshots, no duplicates); config `pinn_training.json` (epochs 300); seeds [0, 1, 2]; commit `8467e0bc813062647c1f4087adf3745db8810027`.
+
+## (a) Random per-snapshot split (optimistic: shares stars with training)
+
+| heads | seeds | val loss (mean ± sd) | test loss (mean ± sd) |
+|---|---|---|---|
+| 1 | 3 | 0.02418 ± 0.01182 | 0.01753 ± 0.00821 |
+| 4 | 3 | 0.01777 ± 0.00589 | 0.01293 ± 0.00164 |
+
+Paired by seed (4 vs 1 heads), test loss: mean difference -0.00460 (sd 0.00885); more heads better on 2/3 seeds; paired t-test p = 0.463.
+
+## (b) Leave-one-track-out (held-out loss, mean ± sd over seeds)
+
+| held-out star | snapshots | 1 head(s) | 4 head(s) |
+|---|---|---|---|
+| 0.8 Msun | 9 | 1.34801 ± 0.16149 | 1.42123 ± 0.15248 |
+| 1 Msun | 8 | 0.35009 ± 0.25538 | 0.64379 ± 0.35445 |
+| 1.2 Msun | 288 | 0.12058 ± 0.07259 | 0.09280 ± 0.02446 |
+| 1.5 Msun | 292 | 0.00984 ± 0.00090 | 0.01267 ± 0.00561 |
+| 1.8 Msun | 244 | 0.01287 ± 0.00152 | 0.01065 ± 0.00463 |
+| 2 Msun | 225 | 0.00971 ± 0.00079 | 0.01360 ± 0.00092 |
+| 3 Msun | 194 | 0.01737 ± 0.00609 | 0.01556 ± 0.00031 |
+| 4 Msun | 173 | 0.02952 ± 0.01533 | 0.03817 ± 0.00532 |
+| 5 Msun | 172 | 0.10087 ± 0.10306 | 0.23759 ± 0.30563 |
+| mean over stars | | 0.22210 ± 0.03114 | 0.27623 ± 0.07328 |
+| median over stars | | 0.03117 ± 0.01043 | 0.03817 ± 0.00532 |
+
+Paired by seed (4 vs 1 heads), held-out loss mean over stars: mean difference +0.05413 (sd 0.06321); more heads better on 1/3 seeds; paired t-test p = 0.276.
+
+Paired by seed (4 vs 1 heads), held-out loss median over stars: mean difference +0.00700 (sd 0.00599); more heads better on 0/3 seeds; paired t-test p = 0.180.
