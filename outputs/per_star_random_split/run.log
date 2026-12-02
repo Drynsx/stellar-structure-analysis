@@ -1,0 +1,6 @@
+resuming: 3 finished seeds in C:\Users\Lenovo\PycharmProjects\PythonProject\outputs\per_star_random_split\runs.jsonl
+[seed 0] test data 0.01205 (LOTO random split 0.012051822928801942) epochs 158
+[seed 1] test data 0.02697 (LOTO random split 0.02696652765656573) epochs 53
+[seed 2] test data 0.01357 (LOTO random split 0.013565617531002145) epochs 85
+[checkpoint seed 42] test data 0.00818 (stored 0.00818)
+wrote C:\Users\Lenovo\PycharmProjects\PythonProject\outputs\per_star_random_split
