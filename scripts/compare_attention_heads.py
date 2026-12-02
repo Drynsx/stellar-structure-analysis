@@ -97,6 +97,29 @@ def main() -> None:
     dataset = load_training_dataset(args.data)
     groups = star_groups(args.data, read_job_masses(args.manifest)) if args.leave_one_track_out else {}
     masses = list(groups) if args.held_out is None else [float(m) for m in args.held_out]
+    # Each finished training is appended to runs.jsonl, so an interrupted run
+    # resumes where it stopped. Records from another dataset or config are refused.
+    args.out.mkdir(parents=True, exist_ok=True)
+    dataset_sha = hashlib.sha256(args.data.read_bytes()).hexdigest()
+    fingerprint = {"dataset_sha256": dataset_sha, "training_config": base}
+    log_path = args.out / "runs.jsonl"
+    done: dict[tuple, dict] = {}
+    if log_path.exists():
+        for line in log_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            if record.pop("fingerprint") != fingerprint:
+                raise SystemExit(f"{log_path} was written for another dataset or config; use a new --out")
+            done[(record["kind"], record["num_heads"], record["seed"],
+                  record.get("held_out_initial_mass_msun"))] = record
+        print(f"resuming: {len(done)} finished runs in {log_path}", flush=True)
+
+    def record_run(record: dict) -> dict:
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({**record, "fingerprint": fingerprint}) + "\n")
+        return record
+
     random_runs, holdout_runs = [], []
     started = time.time()
     with tempfile.TemporaryDirectory() as scratch:
@@ -104,26 +127,32 @@ def main() -> None:
             for seed in args.seeds:
                 config = TrainingConfig(**{**base, "num_heads": heads, "seed": seed,
                                            "output_path": str(Path(scratch) / f"h{heads}_s{seed}.pt")})
-                t0 = time.time()
-                metrics = train_pinn(dataset, config)
-                random_runs.append({"num_heads": heads, "seed": seed,
-                                    "best_validation_loss": metrics["best_validation_loss"],
-                                    "test_loss": metrics["test_loss"], "epochs_ran": metrics["epochs_ran"],
-                                    "seconds": round(time.time() - t0, 1)})
-                print(f"[random] heads={heads} seed={seed} val={metrics['best_validation_loss']:.5f} "
-                      f"test={metrics['test_loss']:.5f} ({time.time() - t0:.0f}s)", flush=True)
-                for mass in masses:
-                    train_idx, val_idx, test_idx = holdout_split(groups, mass, 0.15, seed)
-                    config.output_path = str(Path(scratch) / f"h{heads}_s{seed}_m{mass:g}.pt")
+                run = done.get(("random", heads, seed, None))
+                if run is None:
                     t0 = time.time()
-                    fold = train_pinn(dataset, config, split_indices=(train_idx, val_idx, test_idx))
-                    holdout_runs.append({"num_heads": heads, "seed": seed, "held_out_initial_mass_msun": mass,
-                                         "held_out_snapshots": len(test_idx),
-                                         "best_validation_loss": fold["best_validation_loss"],
-                                         "held_out_loss": fold["test_loss"], "epochs_ran": fold["epochs_ran"],
-                                         "seconds": round(time.time() - t0, 1)})
-                    print(f"[holdout] heads={heads} seed={seed} star={mass:g} Msun "
-                          f"loss={fold['test_loss']:.5f} ({time.time() - t0:.0f}s)", flush=True)
+                    metrics = train_pinn(dataset, config)
+                    run = record_run({"kind": "random", "num_heads": heads, "seed": seed,
+                                      "best_validation_loss": metrics["best_validation_loss"],
+                                      "test_loss": metrics["test_loss"], "epochs_ran": metrics["epochs_ran"],
+                                      "seconds": round(time.time() - t0, 1)})
+                    print(f"[random] heads={heads} seed={seed} val={run['best_validation_loss']:.5f} "
+                          f"test={run['test_loss']:.5f} ({run['seconds']:.0f}s)", flush=True)
+                random_runs.append({k: v for k, v in run.items() if k != "kind"})
+                for mass in masses:
+                    run = done.get(("holdout", heads, seed, mass))
+                    if run is None:
+                        train_idx, val_idx, test_idx = holdout_split(groups, mass, 0.15, seed)
+                        config.output_path = str(Path(scratch) / f"h{heads}_s{seed}_m{mass:g}.pt")
+                        t0 = time.time()
+                        fold = train_pinn(dataset, config, split_indices=(train_idx, val_idx, test_idx))
+                        run = record_run({"kind": "holdout", "num_heads": heads, "seed": seed,
+                                          "held_out_initial_mass_msun": mass, "held_out_snapshots": len(test_idx),
+                                          "best_validation_loss": fold["best_validation_loss"],
+                                          "held_out_loss": fold["test_loss"], "epochs_ran": fold["epochs_ran"],
+                                          "seconds": round(time.time() - t0, 1)})
+                        print(f"[holdout] heads={heads} seed={seed} star={mass:g} Msun "
+                              f"loss={run['held_out_loss']:.5f} ({run['seconds']:.0f}s)", flush=True)
+                    holdout_runs.append({k: v for k, v in run.items() if k != "kind"})
 
     reference = args.heads[0]
     random_summary = {str(h): {key: _mean_sd([r[key] for r in random_runs if r["num_heads"] == h])
@@ -171,13 +200,14 @@ def main() -> None:
                   else str(args.data))
     results = {
         "dataset": data_label,
-        "dataset_sha256": hashlib.sha256(args.data.read_bytes()).hexdigest(),
+        "dataset_sha256": dataset_sha,
         "dataset_check": dataset_check,
         "stars": {f"{m:g}": len(idx) for m, idx in groups.items()},
         "git_commit": commit,
         "training_config": {k: v for k, v in base.items() if k != "output_path"},
         "heads": args.heads, "seeds": args.seeds,
-        "wall_clock_seconds": round(time.time() - started, 1),
+        "training_seconds_total": round(sum(r["seconds"] for r in random_runs + holdout_runs), 1),
+        "wall_clock_seconds_this_invocation": round(time.time() - started, 1),
         "random_split": {
             "note": "random per-snapshot 70/15/15, seeded; same seed = same split across head counts. "
                     "Every star is in train and test, so this test loss is optimistic.",
@@ -188,7 +218,6 @@ def main() -> None:
             "held_out_masses": masses, "runs": holdout_runs, "summary": holdout_summary,
             "paired_comparison": holdout_paired},
     }
-    args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
 
     def fmt(v):
