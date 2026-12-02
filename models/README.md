@@ -19,24 +19,25 @@
 
 ## Generalization to unseen stars (leave-one-track-out)
 
-> Superseded: the table below is single-seed on the old 1608-snapshot dataset. The 3-seed rerun on the
-> deduplicated data goes to `outputs/loto_validation/`; this section will be replaced from it.
-
-The random split puts neighbouring snapshots of every star in both train and test, so 0.00904 measures
-interpolation within known stars. `scripts/leave_one_track_out_pinn.py` holds out every snapshot of one
-star, trains on the other eight (early stopping on 15% of the training stars), and evaluates on the
-held-out star only. Full table: `outputs/leave_one_track_out/summary.md`.
+The random split puts neighbouring snapshots of every star in both train and test, so its test loss
+measures interpolation within known stars. `scripts/loto_validation.py` holds out every snapshot of one
+star, trains the final configuration (1 head) on the other eight (early stopping on 15% random snapshots
+of the training stars), and evaluates on the held-out star only; every star, seeds 0, 1, 2, 1605
+snapshots. Data loss = MSE(delta_n) + MSE(profiles); mean over seeds. Full table (sd, physics residual,
+total loss): `outputs/loto_validation/summary.md`.
 
 | Held-out star (Msun) | 0.8 | 1.0 | 1.2 | 1.5 | 1.8 | 2 | 3 | 4 | 5 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Snapshots held out | 12 | 8 | 288 | 292 | 244 | 225 | 194 | 173 | 172 |
-| Held-out loss | 1.238 | 0.221 | 0.0524 | 0.0106 | 0.0081 | 0.0096 | 0.0164 | 0.0348 | 0.0579 |
-| Ratio to random-split test loss | 137x | 24x | 5.8x | 1.2x | 0.9x | 1.1x | 1.8x | 3.8x | 6.4x |
+| Snapshots held out | 9 | 8 | 288 | 292 | 244 | 225 | 194 | 173 | 172 |
+| Held-out data loss | 1.348 | 0.350 | 0.121 | 0.0098 | 0.0129 | 0.0097 | 0.0174 | 0.0295 | 0.101 |
+| Ratio to random-split test data loss | 89x | 21x | 8.6x | 0.64x | 0.81x | 0.63x | 1.2x | 1.7x | 7.6x |
+| Seeds worse than random split | 3/3 | 3/3 | 3/3 | 0/3 | 0/3 | 0/3 | 2/3 | 3/3 | 3/3 |
 
-8 of 9 held-out stars are worse than the random-split test loss (mean 0.183, median 0.0348). The PINN
-generalizes to an unseen star inside the densely sampled 1.5-3 Msun range, degrades towards 1.2 and
-4-5 Msun, and fails at 0.8-1.0 Msun, where the training set has almost no low-mass coverage (12 and 8
-snapshots). A "generalizes to unseen stars" claim is only supported for 1.5-3 Msun.
+Random-split test data loss over the same seeds: 0.01753 +- 0.00821. 5 of 9 held-out stars are worse
+(0.8, 1, 1.2, 4, 5 Msun); mean over stars 0.222 +- 0.031, median 0.0312 +- 0.0104. Held-out loss is at
+or below the random-split loss for 1.5, 1.8 and 2 Msun on every seed, close to it at 3 Msun, and well
+above it at the extrapolation stars (0.8, 5 Msun) and at 1.0-1.2 Msun. The 0.8 and 1.0 Msun stars have
+only 9 and 8 snapshots, so their estimates are noisy.
 
 ## Attention heads
 
@@ -48,7 +49,7 @@ Reproduce:
 ```powershell
 .venv\Scripts\python.exe -m stellar_analyzer prepare-pinn --job data\raw\MESA-Web_Job_03242664908 --job data\raw\MESA-Web_Job_07072672332  # ...one --job per raw job (raw jobs are not in git)
 .venv\Scripts\python.exe -m stellar_analyzer train-pinn --config configs\pinn_training.json
-.venv\Scripts\python.exe scripts\leave_one_track_out_pinn.py
+.venv\Scripts\python.exe -u scripts\loto_validation.py --seeds 0 1 2
 ```
 
 Checkpoints store the model state, architecture, training configuration, loss history, split sizes,

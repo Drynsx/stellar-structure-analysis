@@ -1,0 +1,86 @@
+Held-out stars:
+  0.8 Msun (9 snapshots): lowest mass: extrapolation below the trained mass range; small set (9 snapshots vs median 194): noisy estimate
+  1 Msun (8 snapshots): interior star: interpolation inside the trained mass range; original proof-of-concept star (MESA-Web_Job_03242664908); small set (8 snapshots vs median 194): noisy estimate
+  1.2 Msun (288 snapshots): interior star: interpolation inside the trained mass range
+  1.5 Msun (292 snapshots): interior star: interpolation inside the trained mass range
+  1.8 Msun (244 snapshots): interior star: interpolation inside the trained mass range
+  2 Msun (225 snapshots): interior star: interpolation inside the trained mass range; next to the largest neighbouring-mass gap (1 Msun)
+  3 Msun (194 snapshots): interior star: interpolation inside the trained mass range; next to the largest neighbouring-mass gap (1 Msun)
+  4 Msun (173 snapshots): interior star: interpolation inside the trained mass range; next to the largest neighbouring-mass gap (1 Msun)
+  5 Msun (172 snapshots): highest mass: extrapolation above the trained mass range; next to the largest neighbouring-mass gap (1 Msun)
+[seed 0] random split: data 0.01205 physics 0.89998 val 0.01401 epochs 158 (373s)
+[seed 0] held out 0.8 Msun: data 1.33580 physics 0.74800 val 0.00973 epochs 300 (779s)
+[seed 0] held out 1 Msun: data 0.48077 physics 0.76180 val 0.01128 epochs 155 (402s)
+[seed 0] held out 1.2 Msun: data 0.20440 physics 0.90561 val 0.01261 epochs 300 (592s)
+[seed 0] held out 1.5 Msun: data 0.00941 physics 0.99038 val 0.01795 epochs 190 (372s)
+[seed 0] held out 1.8 Msun: data 0.01122 physics 0.93866 val 0.01573 epochs 150 (310s)
+[seed 0] held out 2 Msun: data 0.00902 physics 0.93304 val 0.01211 epochs 239 (504s)
+[seed 0] held out 3 Msun: data 0.02397 physics 0.95445 val 0.01616 epochs 124 (267s)
+[seed 0] held out 4 Msun: data 0.01598 physics 0.96082 val 0.00877 epochs 273 (595s)
+[seed 0] held out 5 Msun: data 0.21986 physics 0.81617 val 0.01595 epochs 167 (349s)
+[seed 1] random split: data 0.02697 physics 0.91897 val 0.03715 epochs 53 (113s)
+[seed 1] held out 0.8 Msun: data 1.19297 physics 1.02126 val 0.01237 epochs 201 (470s)
+[seed 1] held out 1 Msun: data 0.51368 physics 0.84836 val 0.02845 epochs 39 (93s)
+[seed 1] held out 1.2 Msun: data 0.07805 physics 0.95530 val 0.00915 epochs 276 (523s)
+[seed 1] held out 1.5 Msun: data 0.00924 physics 0.95094 val 0.01017 epochs 300 (574s)
+[seed 1] held out 1.8 Msun: data 0.01420 physics 0.93403 val 0.01819 epochs 96 (194s)
+[seed 1] held out 2 Msun: data 0.00952 physics 0.94937 val 0.01222 epochs 232 (502s)
+[seed 1] held out 3 Msun: data 0.01196 physics 0.94470 val 0.00919 epochs 238 (480s)
+[seed 1] held out 4 Msun: data 0.04616 physics 0.94801 val 0.00967 epochs 106 (229s)
+[seed 1] held out 5 Msun: data 0.04313 physics 0.88782 val 0.01122 epochs 140 (305s)
+[seed 2] random split: data 0.01357 physics 0.96473 val 0.02138 epochs 85 (173s)
+[seed 2] held out 0.8 Msun: data 1.51526 physics 1.08115 val 0.01065 epochs 143 (345s)
+[seed 2] held out 1 Msun: data 0.05581 physics 0.65013 val 0.00818 epochs 286 (683s)
+[seed 2] held out 1.2 Msun: data 0.07930 physics 1.03099 val 0.01336 epochs 96 (194s)
+[seed 2] held out 1.5 Msun: data 0.01087 physics 0.99162 val 0.01467 epochs 133 (244s)
+[seed 2] held out 1.8 Msun: data 0.01320 physics 0.91720 val 0.01760 epochs 99 (188s)
+[seed 2] held out 2 Msun: data 0.01058 physics 0.94550 val 0.00855 epochs 152 (306s)
+[seed 2] held out 3 Msun: data 0.01618 physics 0.96859 val 0.01346 epochs 81 (173s)
+[seed 2] held out 4 Msun: data 0.02642 physics 0.93814 val 0.01733 epochs 188 (412s)
+[seed 2] held out 5 Msun: data 0.03963 physics 0.89832 val 0.00849 epochs 191 (244s)
+# PINN leave-one-track-out validation (multi-seed)
+
+Dataset `data/processed/pinn_dataset.npz` (1605 snapshots, no duplicates, 9 stars). Config `pinn_training.json` (num_heads 1, epochs 300). Seeds [0, 1, 2]. Commit `5db4a0fd562a94aa0a5bf558fd7ba9637ac0bd87`. Values are mean ± sd over seeds.
+
+## Standard random per-snapshot split (optimistic: every star is in train and test)
+
+| seeds | val loss | test data loss | test physics residual | test total |
+|---|---|---|---|---|
+| 3 | 0.02418 ± 0.01182 | 0.01753 ± 0.00821 | 0.92790 ± 0.03328 | 0.02681 ± 0.00817 |
+
+## Held-out stars
+
+| star | snapshots | position | data loss | physics residual | total | ratio to random split | seeds worse |
+|---|---|---|---|---|---|---|---|
+| 0.8 Msun | 9 | extrapolation | 1.34801 ± 0.16149 | 0.95014 ± 0.17760 | 1.35751 ± 0.16191 | 88.93 ± 38.70x | 3/3 |
+| 1 Msun | 8 | interpolation | 0.35009 ± 0.25538 | 0.75343 ± 0.09938 | 0.35762 ± 0.25630 | 21.02 ± 17.97x | 3/3 |
+| 1.2 Msun | 288 | interpolation | 0.12058 ± 0.07259 | 0.96397 ± 0.06314 | 0.13022 ± 0.07209 | 8.57 ± 7.42x | 3/3 |
+| 1.5 Msun | 292 | interpolation | 0.00984 ± 0.00090 | 0.97765 ± 0.02313 | 0.01961 ± 0.00105 | 0.64 ± 0.26x | 0/3 |
+| 1.8 Msun | 244 | interpolation | 0.01287 ± 0.00152 | 0.92996 ± 0.01129 | 0.02217 ± 0.00148 | 0.81 ± 0.25x | 0/3 |
+| 2 Msun | 225 | interpolation | 0.00971 ± 0.00079 | 0.94264 ± 0.00853 | 0.01913 ± 0.00085 | 0.63 ± 0.24x | 0/3 |
+| 3 Msun | 194 | interpolation | 0.01737 ± 0.00609 | 0.95591 ± 0.01201 | 0.02693 ± 0.00612 | 1.21 ± 0.77x | 2/3 |
+| 4 Msun | 173 | interpolation | 0.02952 ± 0.01533 | 0.94899 ± 0.01137 | 0.03901 ± 0.01528 | 1.66 ± 0.31x | 3/3 |
+| 5 Msun | 172 | extrapolation | 0.10087 ± 0.10306 | 0.86744 ± 0.04471 | 0.10954 ± 0.10262 | 7.59 ± 9.25x | 3/3 |
+
+## Groups (mean over the group's stars, then mean ± sd over seeds)
+
+| group | stars | data loss | physics residual |
+|---|---|---|---|
+| all stars | 0.8, 1, 1.2, 1.5, 1.8, 2, 3, 4, 5 | 0.22210 ± 0.03114 | 0.92112 ± 0.02708 |
+| interpolation stars | 1, 1.2, 1.5, 1.8, 2, 3, 4 | 0.07857 ± 0.04208 | 0.92465 ± 0.00720 |
+| extrapolation stars | 0.8, 5 | 0.72444 ± 0.09214 | 0.90879 ± 0.11113 |
+
+Median held-out data loss over stars: 0.03117 ± 0.01043.
+Stars whose mean held-out data loss is above the random-split test data loss (0.01753): 5 of 9 (0.8, 1, 1.2, 4, 5).
+
+## Why each star is held out
+
+- **0.8 Msun** (9 snapshots): lowest mass: extrapolation below the trained mass range; small set (9 snapshots vs median 194): noisy estimate.
+- **1 Msun** (8 snapshots): interior star: interpolation inside the trained mass range; original proof-of-concept star (MESA-Web_Job_03242664908); small set (8 snapshots vs median 194): noisy estimate.
+- **1.2 Msun** (288 snapshots): interior star: interpolation inside the trained mass range.
+- **1.5 Msun** (292 snapshots): interior star: interpolation inside the trained mass range.
+- **1.8 Msun** (244 snapshots): interior star: interpolation inside the trained mass range.
+- **2 Msun** (225 snapshots): interior star: interpolation inside the trained mass range; next to the largest neighbouring-mass gap (1 Msun).
+- **3 Msun** (194 snapshots): interior star: interpolation inside the trained mass range; next to the largest neighbouring-mass gap (1 Msun).
+- **4 Msun** (173 snapshots): interior star: interpolation inside the trained mass range; next to the largest neighbouring-mass gap (1 Msun).
+- **5 Msun** (172 snapshots): highest mass: extrapolation above the trained mass range; next to the largest neighbouring-mass gap (1 Msun).

@@ -1,0 +1,91 @@
+{
+  "stars": {
+    "0.8": {
+      "initial_mass_msun": 0.8,
+      "snapshots": 9,
+      "position": "extrapolation",
+      "reasons": [
+        "lowest mass: extrapolation below the trained mass range",
+        "small set (9 snapshots vs median 194): noisy estimate"
+      ]
+    },
+    "1": {
+      "initial_mass_msun": 1.0,
+      "snapshots": 8,
+      "position": "interpolation",
+      "reasons": [
+        "interior star: interpolation inside the trained mass range",
+        "original proof-of-concept star (MESA-Web_Job_03242664908)",
+        "small set (8 snapshots vs median 194): noisy estimate"
+      ]
+    },
+    "1.2": {
+      "initial_mass_msun": 1.2,
+      "snapshots": 288,
+      "position": "interpolation",
+      "reasons": [
+        "interior star: interpolation inside the trained mass range"
+      ]
+    },
+    "1.5": {
+      "initial_mass_msun": 1.5,
+      "snapshots": 292,
+      "position": "interpolation",
+      "reasons": [
+        "interior star: interpolation inside the trained mass range"
+      ]
+    },
+    "1.8": {
+      "initial_mass_msun": 1.8,
+      "snapshots": 244,
+      "position": "interpolation",
+      "reasons": [
+        "interior star: interpolation inside the trained mass range"
+      ]
+    },
+    "2": {
+      "initial_mass_msun": 2.0,
+      "snapshots": 225,
+      "position": "interpolation",
+      "reasons": [
+        "interior star: interpolation inside the trained mass range",
+        "next to the largest neighbouring-mass gap (1 Msun)"
+      ]
+    },
+    "3": {
+      "initial_mass_msun": 3.0,
+      "snapshots": 194,
+      "position": "interpolation",
+      "reasons": [
+        "interior star: interpolation inside the trained mass range",
+        "next to the largest neighbouring-mass gap (1 Msun)"
+      ]
+    },
+    "4": {
+      "initial_mass_msun": 4.0,
+      "snapshots": 173,
+      "position": "interpolation",
+      "reasons": [
+        "interior star: interpolation inside the trained mass range",
+        "next to the largest neighbouring-mass gap (1 Msun)"
+      ]
+    },
+    "5": {
+      "initial_mass_msun": 5.0,
+      "snapshots": 172,
+      "position": "extrapolation",
+      "reasons": [
+        "highest mass: extrapolation above the trained mass range",
+        "next to the largest neighbouring-mass gap (1 Msun)"
+      ]
+    }
+  },
+  "largest_gap_msun": 1.0,
+  "largest_gap_pairs": [
+    "2-3",
+    "3-4",
+    "4-5"
+  ],
+  "median_snapshots_per_star": 194.0,
+  "small_star_fraction": 0.1
+}
