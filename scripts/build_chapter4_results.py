@@ -1,7 +1,7 @@
 """Build chapter4_results/: the Chapter 4 (results) report with every table and figure it cites.
 
 Everything is computed from the versioned evidence (paper_report_data/, outputs/loto_validation/,
-outputs/attention_heads_comparison_dedup_12track/, models/pinn_checkpoint.pt) so no number in the report is typed by
+outputs/per_star_random_split/, outputs/attention_heads_comparison_dedup_12track/, models/pinn_checkpoint.pt) so no number in the report is typed by
 hand. Re-run after scripts/build_paper_report_data.py:
 
     .venv\\Scripts\\python.exe scripts\\build_chapter4_results.py
@@ -132,6 +132,7 @@ def load() -> dict:
         "excluded": pd.read_csv(P3 / "excluded_snapshots.csv"),
         "readiness": readiness,
         "loto": readiness.get("leave_one_track_out"),
+        "rs_star": readiness.get("random_split_per_star"),
         "heads": readiness.get("attention_heads_comparison"),
         "external": json.loads((P4 / "validation" / "external_validation_summary.json").read_text(encoding="utf-8")),
         "external_rows": pd.read_csv(P4 / "validation" / "external_validation.csv"),
@@ -141,9 +142,13 @@ def load() -> dict:
 
 # -------------------------------------------------------------------------------------------- tables
 
-def _loto_table(loto: dict) -> pd.DataFrame:
-    """One row per held-out star from outputs/loto_validation/results.json (mean/sd over seeds)."""
-    return pd.DataFrame([{
+def _loto_table(loto: dict, rs_star: dict | None = None) -> pd.DataFrame:
+    """One row per held-out star from outputs/loto_validation/results.json (mean/sd over seeds).
+
+    With ``rs_star`` (outputs/per_star_random_split/results.json) it adds the same star's loss when its
+    snapshots are in the random split, and held-out / seen = LOTO loss / that test loss (same seed).
+    """
+    frame = pd.DataFrame([{
         "held_out_star_msun": float(key), "snapshots": v["snapshots"], "position": v["position"],
         "data_loss_mean": v["data_loss"]["mean"], "data_loss_sd": v["data_loss"]["std"],
         "physics_residual_mean": v["physics_residual"]["mean"],
@@ -151,6 +156,15 @@ def _loto_table(loto: dict) -> pd.DataFrame:
         "ratio_to_random_split_sd": v["data_loss_ratio_to_random_split"]["std"],
         "seeds_worse_than_random_split": f"{v['seeds_worse_than_random_split']}/{v['data_loss']['n']}",
     } for key, v in loto["per_star"].items()])
+    if rs_star:
+        def mean(stat):
+            return stat["mean"] if stat else float("nan")
+        rows = [rs_star["per_star"].get(f"{m:g}", {}) for m in frame["held_out_star_msun"]]
+        frame["seen_test_snapshots_per_seed"] = [" ".join(map(str, r["test"]["snapshots_per_seed"])) for r in rows]
+        frame["seen_train_data_loss_mean"] = [mean(r["train"]["data_loss"]) for r in rows]
+        frame["seen_test_data_loss_mean"] = [mean(r["test"]["data_loss"]) for r in rows]
+        frame["held_out_to_seen_ratio_mean"] = [mean(r["held_out_to_seen_test_ratio"]) for r in rows]
+    return frame
 
 
 def build_tables(d: dict) -> dict[str, pd.DataFrame]:
@@ -244,7 +258,7 @@ def build_tables(d: dict) -> dict[str, pd.DataFrame]:
         "Test loss": m["test_loss"],
     }])
     if d["loto"]:
-        t["t4_13_leave_one_track_out"] = _loto_table(d["loto"])
+        t["t4_13_leave_one_track_out"] = _loto_table(d["loto"], d["rs_star"])
     if d["heads"]:
         h = d["heads"]
         runs = pd.DataFrame(h["random_split"]["runs"])
@@ -797,6 +811,37 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
         if worse:
             w("* **The random-split test loss therefore overstates generalisation to unseen stars.**")
         w("")
+        rs_star = d["rs_star"]
+        if rs_star:
+            ps, overall = rs_star["per_star"], rs_star["overall"]
+            test_all, median_train = overall["test"]["data_loss"], rs_star["median_star_train_data_loss"]
+            w("To separate a lack of coverage from a star the model cannot fit at all, the random-split loss was "
+              f"broken down by star (`outputs/per_star_random_split/`, the random-split models of seeds "
+              f"{', '.join(map(str, rs_star['seeds']))}, retrained identically). Overall random-split test data loss "
+              f"{_f(test_all['mean'], 5)} ± {_f(test_all['std'], 5)}; median training loss over stars "
+              f"{_f(median_train, 5)}.")
+            w("")
+            if small:
+                w("* The random-split test set contains "
+                  + "; ".join(f"{'/'.join(map(str, ps[k]['test']['snapshots_per_seed']))} snapshots of the {k} Msun "
+                              "star" for k, _ in small)
+                  + " (per seed), so the random-split baseline hardly measures these stars.")
+            for k in worse:
+                v = ps.get(k)
+                if not v or not v["train"]["data_loss"]:
+                    continue
+                tr, te, ratio = v["train"]["data_loss"], v["test"]["data_loss"], v["held_out_to_seen_test_ratio"]
+                if tr["mean"] > median_train:
+                    w(f"* {k} Msun is under-fitted even when its snapshots are in training: training loss "
+                      f"{_f(tr['mean'], 4)} vs median {_f(median_train, 4)} over stars.")
+                elif te and te["mean"] <= test_all["mean"]:
+                    w(f"* {k} Msun is fitted as well as the average star when its snapshots are in training (test loss "
+                      f"{_f(te['mean'], 5)}), but its held-out loss is {_f(ratio['mean'], 1)} ± {_f(ratio['std'], 1)}x "
+                      "that: the failure comes from missing coverage by neighbouring stars, not from the star itself.")
+                elif te:
+                    w(f"* {k} Msun: test loss when seen {_f(te['mean'], 5)} (above the overall "
+                      f"{_f(test_all['mean'], 5)}); held-out / seen {_f(ratio['mean'], 1)} ± {_f(ratio['std'], 1)}x.")
+            w("")
         if "loto" in figs:
             w(f"![Figure 4.7]({figs['loto']})")
             w("")
@@ -808,7 +853,12 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
         w("")
         w(_md_table(lt, {"held_out_star_msun": "g", "data_loss_mean": ".5f", "data_loss_sd": ".5f",
                          "physics_residual_mean": ".4f", "ratio_to_random_split_mean": ".2f",
-                         "ratio_to_random_split_sd": ".2f"}))
+                         "ratio_to_random_split_sd": ".2f", "seen_train_data_loss_mean": ".5f",
+                         "seen_test_data_loss_mean": ".5f", "held_out_to_seen_ratio_mean": ".1f"}))
+        if d["rs_star"]:
+            w("")
+            w("`seen_*` columns: the same star when its snapshots are in the random split (training and test loss, "
+              "test snapshots per seed); `held_out_to_seen_ratio` = held-out loss / that test loss, same seed.")
         w("")
     if d["heads"]:
         h = d["heads"]
@@ -942,7 +992,12 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
         worse = loto["stars_with_mean_held_out_data_loss_above_random_split"]
         w(f"6. **PINN generalisation** to an unseen star is worse than the random-split test loss suggests for "
           f"{len(worse)} of {len(loto['per_star'])} stars (Section 4.4.2)"
-          + (f"; under-sampled stars ({'; '.join(small)} snapshots) give noisy estimates." if small else "."))
+          + (f"; under-sampled stars ({'; '.join(small)} snapshots) give noisy estimates" if small else "")
+          + ("; these stars are also under-fitted when their snapshots are in training"
+             if small and d["rs_star"] and all(
+                 k in d["rs_star"]["stars_with_train_loss_above_median"]
+                 for k in (s.split(" Msun")[0] for s in small)) else "")
+          + ".")
     else:
         w("6. **PINN generalisation** to unseen stars has not been evaluated (no leave-one-track-out results).")
     w("7. **PSI** is an operational definition, not a formula from the literature.")
@@ -983,6 +1038,7 @@ SOURCE_FILES = [
     (P4 / "validation" / "external_validation_summary.json", "External validation summary and PSI status"),
     (P4 / "validation" / "validation_summary.json", "Validation summary"),
     (ROOT / "outputs" / "loto_validation" / "results.json", "Leave-one-track-out results (multi-seed)"),
+    (ROOT / "outputs" / "per_star_random_split" / "results.json", "Per-star loss on the random split (multi-seed)"),
     (ROOT / "outputs" / "attention_heads_comparison_dedup_12track" / "results.json", "Attention-head comparison raw results"),
     (ROOT / "data" / "raw" / "mesa_web_jobs_manifest.csv", "MESA-Web jobs, masses, duplicates"),
     (ROOT / "data" / "reference" / "model_s_profile.csv", "Model S reference sample"),

@@ -131,7 +131,9 @@ regenerates the `paper_report_data/` Chapter 3 evidence package (global fits,
 deviation profiles, anomaly screening, traceability manifest) from bundled and
 `--extra-job` MESA-Web tracks — run after any change to fitting/deviation math
 that should be reflected in the thesis evidence. It also picks up
-`outputs/loto_validation/results.json` (from `scripts/loto_validation.py`) and
+`outputs/loto_validation/results.json` (from `scripts/loto_validation.py`),
+`outputs/per_star_random_split/results.json` (from `scripts/per_star_random_split.py`, which
+reads the LOTO results) and
 `outputs/attention_heads_comparison_dedup_12track/results.json` if present, so run those
 first. The thesis build (needs the raw jobs on disk; bootstrap results are
 cached in `data/processed/bootstrap_partial.jsonl`):
