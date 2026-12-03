@@ -526,3 +526,9 @@ Not done:
   delta_global per grid); robustness bullet in Section 4.3; limitations 4 and 5 rewritten.
 - Tests: exact n = 1 polytrope recovered on both new grids; grid columns internally consistent. 111 passed,
   5 skipped (PostgreSQL only).
+
+### PostgreSQL integration tests (2026-12-03, item 6)
+- Author installed PostgreSQL 17 locally (winget), created database `stellar`, and ran `tests/test_db_storage.py`
+  with `STELLAR_ANALYZER_DATABASE_URL` set: 14 passed, 0 skipped (author-reported). Credentials are not stored in
+  the repository.
+- Chapter 4 limitation 9 ("integration tests have not yet run against a live database") removed.

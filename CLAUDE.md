@@ -63,8 +63,9 @@ workspace-owned base temp:
 ```
 
 Tests live in `tests/`. The 5 `test_db_storage.py` integration tests skip
-unless `STELLAR_ANALYZER_DATABASE_URL` points at a live PostgreSQL; every other
-skip is a bug.
+unless `STELLAR_ANALYZER_DATABASE_URL` points at a live PostgreSQL (all 14 pass
+against local PostgreSQL 17, database `stellar`, checked 2026-12-03); every
+other skip is a bug.
 
 ## Architecture
 

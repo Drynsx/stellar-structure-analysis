@@ -1171,8 +1171,6 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w("7. **PSI** is an operational definition, not a formula from the literature.")
     w(f"8. **Model S comparison** covers one solar-age snapshot; delta_n = {ms['delta_n']:+.3f} on matched grids, but "
       "the absolute n_global of both depends on the radial grid (Section 4.1.3).")
-    w("9. **PostgreSQL storage** is implemented and unit-tested, but its integration tests have not yet run against a "
-      "live database.")
     w("")
     w("## Files in this folder")
     w("")

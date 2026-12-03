@@ -1,6 +1,6 @@
 # Chapter 4 - Results
 
-*Generated 2026-12-03 by `scripts/build_chapter4_results.py` from commit `feae66e`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
+*Generated 2026-12-03 by `scripts/build_chapter4_results.py` from commit `9ee1a29`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
 
 ## 4.0 Data actually analysed
 
@@ -433,7 +433,6 @@ For Kepler rows, delta_n is the fractional mass offset and central_value_error t
 6. **PINN generalisation** to an unseen star is worse than the random-split test loss suggests for 5 of 9 stars (Section 4.4.2); under-sampled stars (0.8 Msun: 9; 1 Msun: 8 snapshots) give noisy estimates; these stars also have a training loss above the median star when their snapshots are in training.
 7. **PSI** is an operational definition, not a formula from the literature.
 8. **Model S comparison** covers one solar-age snapshot; delta_n = -0.013 on matched grids, but the absolute n_global of both depends on the radial grid (Section 4.1.3).
-9. **PostgreSQL storage** is implemented and unit-tested, but its integration tests have not yet run against a live database.
 
 ## Files in this folder
 
