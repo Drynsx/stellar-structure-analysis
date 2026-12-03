@@ -62,6 +62,36 @@ def save_plot(result: dict[str, Any], field: str, destination: Path) -> None:
     success(f"Graph saved to {destination}")
 
 
+LOCAL_N_VIEW = (-1.0, 8.0)
+
+
+def _frame_local_n(axis, x: np.ndarray, y: np.ndarray) -> None:
+    """Keep the local-n view on the physical range.
+
+    n_local = 1 / (Gamma - 1) with Gamma = d ln P / d ln rho diverges where
+    Gamma passes through 1 (near the centre, at composition jumps). Plotting the
+    full range lets a few such points squash the rest of the profile, so the
+    view is fixed to LOCAL_N_VIEW (widened if the bulk of the data needs it),
+    off-scale points are marked at the edge, and their count is stated.
+    """
+
+    low, high = LOCAL_N_VIEW
+    bulk_low, bulk_high = np.nanpercentile(y, [25, 75])
+    low, high = min(low, float(bulk_low) - 1.0), max(high, float(bulk_high) + 1.0)
+    outside = (y < low) | (y > high)
+    axis.set_ylim(low, high)
+    for reference, label in ((1.5, "n = 1.5 (convective)"), (3.0, "n = 3 (radiative)")):
+        axis.axhline(reference, color="#94A3B8", linestyle="--", linewidth=1.1, zorder=1)
+        axis.text(1.008, reference, label, transform=axis.get_yaxis_transform(), ha="left", va="center",
+                  fontsize=8.5, color="#64748B", clip_on=False)
+    if outside.any():
+        edge = np.where(y[outside] > high, high, low)
+        axis.scatter(x[outside], edge, marker="|", s=22, linewidths=0.9, color="#DC2626", clip_on=False, zorder=4)
+        axis.text(0.0, -0.16, f"{int(outside.sum())} off-scale points (red ticks): "
+                  r"$n_{local}=1/(\Gamma-1)$ diverges as $\Gamma\to1$", transform=axis.transAxes, ha="left", va="top",
+                  fontsize=8.5, color="#B91C1C")
+
+
 def create_figure(result: dict[str, Any], field: str):
     """Create the publication-style figure shared by the GUI and PNG export."""
     from matplotlib.figure import Figure
@@ -74,14 +104,16 @@ def create_figure(result: dict[str, Any], field: str):
     figure = Figure(figsize=(9.6, 5.8), dpi=100, facecolor="#F8FAFC", constrained_layout=True)
     axis = figure.add_subplot(111)
     axis.set_facecolor("#FFFFFF")
-    axis.plot(x, y, color="#2563EB", linewidth=2.35, solid_capstyle="round", label=title)
-    baseline = 0.0 if float(np.nanmin(y)) < 0 < float(np.nanmax(y)) else float(np.nanmin(y))
-    axis.fill_between(x, y, baseline, color="#2563EB", alpha=0.065)
+    axis.plot(x, y, color="#2563EB", linewidth=2.0, solid_capstyle="round", label=title)
+    if field == "local-n":
+        _frame_local_n(axis, x, y)
+    else:
+        axis.fill_between(x, y, float(np.nanmin(y)), color="#2563EB", alpha=0.065)
     axis.set_title(title, loc="left", fontsize=17, fontweight="semibold", color="#0F172A", pad=18)
     axis.text(0, 1.015, "Radial stellar structure profile", transform=axis.transAxes,
               fontsize=9.5, color="#64748B", va="bottom")
     axis.set_xlabel("Normalized radius  r / R", color="#334155", labelpad=10)
-    axis.set_ylabel(unit, color="#334155", labelpad=10)
+    axis.set_ylabel("$n_{local}$" if field == "local-n" else unit, color="#334155", labelpad=10)
     axis.set_xlim(0, 1)
     axis.grid(True, which="major", color="#CBD5E1", linewidth=0.8, alpha=0.65)
     axis.grid(True, which="minor", color="#E2E8F0", linewidth=0.5, alpha=0.45)
