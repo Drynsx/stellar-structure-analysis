@@ -24,3 +24,13 @@ data/raw/MESA-Web_Job_*/
 mesa_data/
 .pytest-tmp*/
 outputs/**/*.pt
+
+# Local runtime exports and scratch runs (not part of the evidence package)
+outputs/attention_heads_comparison_12track/
+outputs/**/run.err.log
+outputs/cli_screenshots/
+outputs/objectives_1_2/
+outputs/professional-local-n*.png
+outputs/profile8.json
+outputs/sun_pinn.json
+outputs/validation_profile*.json
