@@ -47,6 +47,7 @@ from stellar_analyzer.core.uncertainty import (
     propagate_delta_n_nuc_error_relative,
     propagate_delta_n_rad_error,
     propagate_local_n_error,
+    propagate_weighted_driver_error,
 )
 from stellar_analyzer.core.validation import assess_multitrack_manifest, leave_one_track_out
 
@@ -1269,18 +1270,54 @@ Important interpretation notes:
             epsilon_profile, rho_profile, radius, relative_uncertainty=0.01, draws=500, seed=bootstrap_seed,
         )
 
+        # Full radial propagation: the radial drivers enter the anomaly score as
+        # mass-weighted averages over every zone, so each is propagated over the
+        # whole profile (independent per-zone and zone-correlated 1% errors).
+        mass_weights = np.abs(np.gradient(profile["mass_enclosed"], edge_order=2))
+        radial_kwargs = {"relative_uncertainty": 0.01, "draws": 500, "seed": bootstrap_seed}
+        rad_radial = propagate_weighted_driver_error(
+            lambda beta, T, rho: calculate_delta_n_rad(np.clip(beta, 1e-6, 1.0), T, rho),
+            {"beta": beta_profile, "T": temperature_profile, "rho": rho_profile}, mass_weights, **radial_kwargs,
+        )
+        mu_radial = propagate_weighted_driver_error(
+            lambda mu, H_rho: calculate_delta_n_mu(mu, radius_fraction, H_rho),
+            {"mu": profile["mu"], "H_rho": h_rho}, mass_weights, **radial_kwargs,
+        )
+        conv_radial = propagate_weighted_driver_error(
+            calculate_delta_n_conv,
+            {"grad": profile["grad_rad"], "grad_ad": profile["grad_ad"], "tau_conv": tau_conv, "tau_dyn": tau_dyn},
+            mass_weights, **radial_kwargs,
+        )
+        deg_radial = propagate_weighted_driver_error(
+            lambda T, rho, X_fraction: calculate_delta_n_deg(T, rho, X_fraction=float(X_fraction)),
+            {"T": temperature_profile, "rho": rho_profile, "X_fraction": 0.70}, mass_weights, **radial_kwargs,
+        )
+
         driver_uncertainty_rows.append(
             {
                 "star_id": star_id,
                 "assumed_relative_input_uncertainty": 0.01,
-                "delta_n_rad": propagated["delta_n_rad"],
-                "sigma_delta_n_rad": propagated["sigma_delta_n_rad"],
-                "delta_n_mu": mu_propagated["base"],
-                "sigma_delta_n_mu": mu_propagated["sigma"],
-                "delta_n_conv": conv_propagated["base"],
-                "sigma_delta_n_conv": conv_propagated["sigma"],
-                "delta_n_deg": deg_propagated["base"],
-                "sigma_delta_n_deg": deg_propagated["sigma"],
+                "monte_carlo_draws": 500,
+                "delta_n_rad": rad_radial["base"],
+                "sigma_delta_n_rad": rad_radial["sigma"],
+                "sigma_delta_n_rad_correlated": rad_radial["sigma_correlated"],
+                "delta_n_mu": mu_radial["base"],
+                "sigma_delta_n_mu": mu_radial["sigma"],
+                "sigma_delta_n_mu_correlated": mu_radial["sigma_correlated"],
+                "delta_n_conv": conv_radial["base"],
+                "sigma_delta_n_conv": conv_radial["sigma"],
+                "sigma_delta_n_conv_correlated": conv_radial["sigma_correlated"],
+                "delta_n_deg": deg_radial["base"],
+                "sigma_delta_n_deg": deg_radial["sigma"],
+                "sigma_delta_n_deg_correlated": deg_radial["sigma_correlated"],
+                "delta_n_rad_center": propagated["delta_n_rad"],
+                "sigma_delta_n_rad_center": propagated["sigma_delta_n_rad"],
+                "delta_n_mu_center": mu_propagated["base"],
+                "sigma_delta_n_mu_center": mu_propagated["sigma"],
+                "delta_n_conv_center": conv_propagated["base"],
+                "sigma_delta_n_conv_center": conv_propagated["sigma"],
+                "delta_n_deg_center": deg_propagated["base"],
+                "sigma_delta_n_deg_center": deg_propagated["sigma"],
                 "delta_n_nuc": nuc_propagated["base"],
                 "sigma_delta_n_nuc": nuc_relative["sigma"],
                 "sigma_delta_n_nuc_correlated": nuc_relative["sigma_correlated"],

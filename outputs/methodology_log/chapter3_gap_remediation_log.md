@@ -479,3 +479,30 @@ Not done:
   (threshold 0.25). Chapter 4 Section 4.5, Figure 4.9 (now the full profile) and limitation 8 regenerated.
 - Tests: self-match test now uses the matched grid; a new test checks that the sparse and full files agree on it.
   108 passed, 5 skipped.
+
+### Full radial error propagation for the driver terms (2026-12-03, item 4)
+- Gap: the radiation, composition, convection and degeneracy error estimates were evaluated at the innermost
+  processed layer only. The anomaly score uses mass-weighted averages over every zone, and the convection,
+  composition and degeneracy terms are zero at the centre, so the single-layer sigma did not describe the quantity
+  entering delta_global.
+- Change: new `propagate_weighted_driver_error` in `core/uncertainty.py`. It recomputes the radial driver from
+  perturbed inputs and takes the same mass-weighted average as the pipeline (weights |dM/dr| on the processed grid),
+  500 seeded Monte Carlo draws, under two error models: independent per-zone 1% factors, and zone-correlated 1%
+  factors (one per input, shared by all zones). Inputs perturbed: radiation (beta, T, rho; beta re-clipped to <= 1),
+  composition (mu, H_rho), convection (grad_rad, grad_ad, tau_conv, tau_dyn), degeneracy (T, rho, X = 0.70).
+- `driver_error_propagation.csv`: `delta_n_*` / `sigma_delta_n_*` are now the mass-weighted values with per-zone
+  sigma, plus `sigma_delta_n_*_correlated`; the old single-layer values are kept as `*_center` columns. The
+  propagated base values equal `deviation_summary.csv` exactly for all 73 snapshots.
+- Results (medians over 73 snapshots, per-zone / correlated): radiation 0.025 / 0.033 on 2.05; convection 7.1e-4 /
+  0.012 on 0.85; degeneracy 2.5e-6 / 3.9e-6 on 0.37; composition 5.5e-3 / 4.1e-5 on 0.004. The composition term is
+  built on d ln mu / d ln r, so per-zone noise is amplified by the inverse grid spacing (sigma ~ 1.2x the term),
+  while a correlated mu error cancels in the derivative; the term stays negligible either way (max 0.027).
+  Largest quadrature sum of driver sigmas on any snapshot: 0.188, far below the anomaly threshold of 5, so the
+  screening conclusions are unchanged.
+- Chapter 4: error paragraph in 4.2 rewritten, Table 4.7 now has per-zone and zone-correlated sigma columns,
+  Figure 4.x (driver error propagation) relabelled as mass-weighted. Rest of the evidence package rebuilt
+  byte-identical (bootstrap from cache).
+- Tests: new test in `tests/test_hydrostatic_and_fit_checks.py` (base equals the weighted mean, sigma scales
+  linearly with input error, per-zone < correlated for a flat profile, correlated mu error cancels). 109 passed,
+  5 skipped (PostgreSQL only).
+- Not done (deferred by the author): item 3, mass- or log-r-uniform radial grid.

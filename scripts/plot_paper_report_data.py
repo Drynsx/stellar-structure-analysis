@@ -108,8 +108,10 @@ def plot_driver_error_propagation(part2: Path, rows: list[dict]) -> Path:
     """02_part2_physical_deviations/plots/driver_error_propagation.png
 
     Per-star, per-driver base delta_n value with its propagated 1-sigma error
-    bar for all five physical deviation drivers, evaluated at the profile
-    center point under a 1% assumed relative input uncertainty.
+    bar for all five physical deviation drivers under a 1% assumed relative
+    input uncertainty. The four radial drivers are the mass-weighted averages
+    <delta_n_i> with sigma from independent per-zone Monte Carlo errors; the
+    nuclear term is the core-luminosity ratio over all zones.
     """
 
     df = pd.DataFrame(rows)
@@ -126,7 +128,7 @@ def plot_driver_error_propagation(part2: Path, rows: list[dict]) -> Path:
     ax.set_yscale("symlog", linthresh=1e-4)
     ax.set_xticks(x)
     ax.set_xticklabels([_short_label(s) for s in stars], rotation=30, ha="right")
-    ax.set_ylabel(r"$\delta n_i$ at profile center (symlog)")
+    ax.set_ylabel(r"mass-weighted $\langle\delta n_i\rangle$ (symlog)")
     ax.set_title("Physical Driver Values with Propagated Uncertainty")
     ax.legend(fontsize=10, ncol=5, loc="upper center", bbox_to_anchor=(0.5, -0.28),
               frameon=True, facecolor="white", edgecolor="#cccccc")

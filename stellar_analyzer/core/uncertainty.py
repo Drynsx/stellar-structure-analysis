@@ -325,6 +325,64 @@ def propagate_delta_n_nuc_error_relative(
     }
 
 
+def propagate_weighted_driver_error(
+    driver_fn: Callable[..., np.ndarray],
+    inputs: dict[str, np.ndarray | float],
+    weights: np.ndarray,
+    relative_uncertainty: float = 0.01,
+    draws: int = 500,
+    seed: int = 0,
+) -> dict[str, float]:
+    """Propagate relative input errors through a mass-weighted radial driver.
+
+    The radial drivers (radiation, composition, convection, degeneracy) enter
+    the anomaly score as the mass-weighted average ``<delta_n_i>`` over every
+    zone, so their uncertainty is propagated over the whole profile rather than
+    at one layer. ``driver_fn`` is called with ``inputs`` as keyword arguments
+    and must return the radial driver array; the reported value is
+    ``np.average(driver, weights=|weights|)``.
+
+    Two Monte Carlo error models are run with the same number of draws:
+
+    * ``sigma`` - independent per-zone errors: every zone of every input is
+      multiplied by its own factor ``1 + relative_uncertainty * N(0, 1)``
+      (scalar inputs get one factor per draw);
+    * ``sigma_correlated`` - zone-correlated errors: each input gets one factor
+      per draw, shared by every zone (a calibration-type error).
+
+    Drivers built on a radial derivative (the composition term) amplify
+    independent per-zone noise by roughly ``1 / d ln r`` and are unaffected by a
+    zone-correlated scaling of that input, so the two models bracket the error.
+    """
+
+    weight = np.abs(np.asarray(weights, dtype=float))
+    arrays = {name: np.asarray(value, dtype=float) for name, value in inputs.items()}
+
+    def _mean(values: dict[str, np.ndarray]) -> float:
+        return float(np.average(np.asarray(driver_fn(**values), dtype=float), weights=weight))
+
+    base = _mean(arrays)
+    rng = np.random.default_rng(seed)
+    independent = np.empty(draws, dtype=float)
+    correlated = np.empty(draws, dtype=float)
+    for index in range(draws):
+        independent[index] = _mean({
+            name: value * (1.0 + relative_uncertainty * rng.standard_normal(value.shape))
+            for name, value in arrays.items()
+        })
+        correlated[index] = _mean({
+            name: value * (1.0 + relative_uncertainty * rng.standard_normal())
+            for name, value in arrays.items()
+        })
+    return {
+        "base": base,
+        "sigma": float(np.std(independent, ddof=1)),
+        "sigma_correlated": float(np.std(correlated, ddof=1)),
+        "draws": int(draws),
+        "relative_uncertainty": float(relative_uncertainty),
+    }
+
+
 def propagate_local_n_error(
     pressure: np.ndarray,
     rho: np.ndarray,

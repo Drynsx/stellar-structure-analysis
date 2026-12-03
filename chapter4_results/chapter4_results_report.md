@@ -1,6 +1,6 @@
 # Chapter 4 - Results
 
-*Generated 2026-12-03 by `scripts/build_chapter4_results.py` from commit `b211f7a`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
+*Generated 2026-12-03 by `scripts/build_chapter4_results.py` from commit `70612f1`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
 
 ## 4.0 Data actually analysed
 
@@ -126,7 +126,7 @@ Each driver's mass-weighted <delta_n_i> was converted into a relative contributi
 * **By evolutionary stage** (Table 4.6): pre-main-sequence: convection 91%, then nuclear concentration 8%; main-sequence: nuclear concentration 61%, then degeneracy 26%; post-main-sequence: radiation pressure 51%, then convection 23%; core-helium-burning: radiation pressure 46%, then convection 24%; post-core-helium-burning: radiation pressure 74%, then convection 11%. Convection controls the fully convective pre-main-sequence models, central energy concentration (with degeneracy) the main sequence, and radiation pressure every post-main-sequence stage.
 * **By mass** (Table 4.5): the radiation-pressure share grows with mass among the evolved-track stars, from 56% at 1.2 Msun to 75% at 5 Msun, while the 0.8 and 1.0 Msun samples (pre-main-sequence and main-sequence only) are convection-dominated.
 * The composition-gradient term is negligible everywhere (mean f_mu = 0.25%); with the Chapter 3 coefficient (0.8) and H_rho in units of R it cannot compete with the other drivers.
-* **Error propagation** (1% input uncertainty, evaluated at the innermost processed layer only; Table 4.7): the radiation term is well constrained (median sigma 0.087 on a median central value of 6.98). The nuclear-concentration term is a ratio of two radial integrals (core vs total nuclear luminosity), so it is propagated over every zone: a 1% relative error that is the same in every zone cancels exactly (sigma 2.8e-16), and independent 1% per-zone errors (500 seeded Monte Carlo draws) give a median sigma of 2.5e-16 (max 3.7e-04) on a median term of 0.500. The term is capped at 0.5 when all nuclear burning lies inside 0.1 R, which holds for 49 of 73 snapshots; there the ratio is insensitive to input errors, which is why the per-zone sigma is so small. An earlier estimate that shifted every zone by 1% of the peak value (kept as `sigma_delta_n_nuc_additive_offset`, median 1.64) overstated the error by adding luminosity to the envelope. The convection, composition and degeneracy terms are zero at the centre, so their single-layer sigma is uninformative; a full radial propagation for those terms is future work.
+* **Error propagation** (1% input uncertainty, 500 seeded Monte Carlo draws per snapshot, propagated over every zone of the profile; Table 4.7). Each radial driver is propagated through the same mass-weighted average that enters delta_global, under two error models: independent per-zone errors (every zone of every input gets its own factor) and zone-correlated errors (one factor per input, shared by all zones). Radiation pressure: median sigma 2.5e-02 per-zone and 3.3e-02 correlated on a median <delta_n_rad> of 2.047. Convection: 7.1e-04 per-zone, 1.2e-02 correlated, on a median term of 0.855. Degeneracy: 2.5e-06 per-zone, 3.9e-06 correlated, on 0.372. Composition gradient: the term is built on d ln mu / d ln r, so independent per-zone noise is amplified by the inverse grid spacing (median sigma 5.5e-03, median ratio sigma/term 1.2), while a zone-correlated error in mu cancels in the derivative and leaves only the H_rho scaling (median 4.1e-05). The composition term is too small to matter either way (max 0.027 + per-zone sigma 0.014). The nuclear-concentration term is a ratio of two radial integrals (core vs total nuclear luminosity): a 1% relative error that is the same in every zone cancels exactly (sigma 2.8e-16), and independent 1% per-zone errors give a median sigma of 2.5e-16 (max 3.7e-04) on a median term of 0.500. The term is capped at 0.5 when all nuclear burning lies inside 0.1 R, which holds for 49 of 73 snapshots; there the ratio is insensitive to input errors. An earlier nuclear estimate that shifted every zone by 1% of the peak value (kept as `sigma_delta_n_nuc_additive_offset`, median 1.64) overstated the error by adding luminosity to the envelope. The earlier single-layer (innermost zone) values are kept as `*_center` columns in `driver_error_propagation.csv`; they are not the quantity used in delta_global. Summed in quadrature, the largest per-zone driver sigma on any snapshot is 0.188, against the anomaly threshold of 5.
 
 ![Figure 4.4](figures/fig4_04_driver_contribution_by_star.png)
 
@@ -158,13 +158,13 @@ Table 4.6 - Mean contribution per evolutionary stage, % (`tables/t4_06_driver_co
 
 Table 4.7 - Driver statistics (`tables/t4_07_driver_statistics.csv`)
 
-| Driver | Mean delta_n (mass-weighted) | Median delta_n | Max delta_n | Mean contribution (%) | Snapshots where dominant | Median sigma (1% input error; innermost layer, nuclear term over all zones) |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Radiation pressure | 3.383 | 2.047 | 18.766 | 44.0 | 48 | 8.66e-02 |
-| Composition gradient | 0.005 | 0.004 | 0.027 | 0.2 | 0 | 1.61e-07 |
-| Convection | 0.723 | 0.855 | 1.260 | 32.6 | 18 | 0.00e+00 |
-| Nuclear concentration | 0.372 | 0.500 | 0.500 | 14.4 | 7 | 2.48e-16 |
-| Degeneracy | 0.362 | 0.372 | 1.125 | 8.7 | 0 | 0.00e+00 |
+| Driver | Mean delta_n (mass-weighted) | Median delta_n | Max delta_n | Mean contribution (%) | Snapshots where dominant | Median sigma, per-zone 1% error (all zones) | Median sigma, zone-correlated 1% error |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Radiation pressure | 3.383 | 2.047 | 18.766 | 44.0 | 48 | 0.025 | 0.033 |
+| Composition gradient | 0.005 | 0.004 | 0.027 | 0.2 | 0 | 0.005 | 0.000 |
+| Convection | 0.723 | 0.855 | 1.260 | 32.6 | 18 | 0.001 | 0.012 |
+| Nuclear concentration | 0.372 | 0.500 | 0.500 | 14.4 | 7 | 0.000 | 0.000 |
+| Degeneracy | 0.362 | 0.372 | 1.125 | 8.7 | 0 | 0.000 | 0.000 |
 
 ![Driver values with propagated uncertainty (evidence package).](figures/pkg_02_driver_error_propagation.png)
 

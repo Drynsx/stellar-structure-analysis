@@ -58,3 +58,38 @@ def test_nuclear_driver_relative_error_cancels_when_correlated_and_is_small_per_
     result = propagate_delta_n_nuc_error_relative(epsilon, rho, radius, 0.01, draws=200, seed=1)
     assert result["sigma_correlated"] < 1e-12
     assert 0.0 < result["sigma"] < 0.01 * result["base"]
+
+
+def test_weighted_driver_error_matches_mass_weighted_mean_and_scales():
+    from stellar_analyzer.core.deviation_drivers import calculate_delta_n_conv, calculate_delta_n_mu
+    from stellar_analyzer.core.uncertainty import propagate_weighted_driver_error
+
+    radius_fraction = np.linspace(1e-3, 1.0, 400)
+    weights = np.gradient(radius_fraction**3)
+    grad = np.full_like(radius_fraction, 0.6)
+    grad_ad = np.full_like(radius_fraction, 0.4)
+    tau_dyn = np.ones_like(radius_fraction)
+    tau_conv = 2.0 * tau_dyn
+    inputs = {"grad": grad, "grad_ad": grad_ad, "tau_conv": tau_conv, "tau_dyn": tau_dyn}
+
+    result = propagate_weighted_driver_error(calculate_delta_n_conv, inputs, weights, draws=300, seed=1)
+    expected = np.average(calculate_delta_n_conv(grad, grad_ad, tau_conv, tau_dyn), weights=np.abs(weights))
+    assert result["base"] == pytest.approx(expected)
+    assert result["sigma"] > 0.0
+    # Independent per-zone errors average down over 400 zones; a shared factor does not.
+    assert result["sigma"] < result["sigma_correlated"]
+
+    doubled = propagate_weighted_driver_error(
+        calculate_delta_n_conv, inputs, weights, relative_uncertainty=0.02, draws=300, seed=1
+    )
+    assert doubled["sigma"] == pytest.approx(2.0 * result["sigma"], rel=0.05)
+
+    # A composition gradient built on d ln mu / d ln r: a zone-correlated mu error
+    # cancels in the derivative, so only the H_rho factor contributes.
+    mu = 0.6 + 0.6 * radius_fraction
+    h_rho = np.full_like(radius_fraction, 0.1)
+    mu_only = propagate_weighted_driver_error(
+        lambda mu: calculate_delta_n_mu(mu, radius_fraction, h_rho), {"mu": mu}, weights, draws=200, seed=2
+    )
+    assert mu_only["sigma_correlated"] < 1e-12
+    assert mu_only["sigma"] > 0.0

@@ -247,7 +247,8 @@ def build_tables(d: dict) -> dict[str, pd.DataFrame]:
         "Mean delta_n (mass-weighted)": f[drv].mean(), "Median delta_n": f[drv].median(), "Max delta_n": f[drv].max(),
         "Mean contribution (%)": contrib.loc[contrib["driver"] == drv, "absolute_contribution_percent"].mean(),
         "Snapshots where dominant": int((dominant["driver"] == drv).sum()),
-        "Median sigma (1% input error; innermost layer, nuclear term over all zones)": err[f"sigma_{drv}"].median(),
+        "Median sigma, per-zone 1% error (all zones)": err[f"sigma_{drv}"].median(),
+        "Median sigma, zone-correlated 1% error": err[f"sigma_{drv}_correlated"].median(),
     } for drv in DRIVERS])
 
     t["t4_08_global_residual_by_star"] = f.groupby("initial_mass_msun").agg(
@@ -682,20 +683,34 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w(f"* The composition-gradient term is negligible everywhere (mean f_mu = {mean_contrib['delta_n_mu']:.2f}%); "
       "with the Chapter 3 coefficient (0.8) and H_rho in units of R it cannot compete with the other drivers.")
     err = d["driver_err"]
-    w(f"* **Error propagation** (1% input uncertainty, evaluated at the innermost processed layer only; Table 4.7): "
-      f"the radiation term is well constrained (median sigma {err['sigma_delta_n_rad'].median():.3f} on a median "
-      f"central value of {err['delta_n_rad'].median():.2f}). The nuclear-concentration term is a ratio of two radial "
-      "integrals (core vs total nuclear luminosity), so it is propagated over every zone: a 1% relative error that is "
-      f"the same in every zone cancels exactly (sigma {err['sigma_delta_n_nuc_correlated'].max():.1e}), and independent "
-      f"1% per-zone errors (500 seeded Monte Carlo draws) give a median sigma of {err['sigma_delta_n_nuc'].median():.1e} "
+    max_theory_sigma = float(np.sqrt(sum(err[f"sigma_{drv}"] ** 2 for drv in DRIVERS)).max())
+    rel = lambda drv: (err[f"sigma_{drv}"] / err[drv].abs().where(err[drv].abs() > 0)).median()
+    w(f"* **Error propagation** (1% input uncertainty, 500 seeded Monte Carlo draws per snapshot, propagated over "
+      "every zone of the profile; Table 4.7). Each radial driver is propagated through the same mass-weighted average "
+      "that enters delta_global, under two error models: independent per-zone errors (every zone of every input gets "
+      "its own factor) and zone-correlated errors (one factor per input, shared by all zones). Radiation pressure: "
+      f"median sigma {err['sigma_delta_n_rad'].median():.1e} per-zone and {err['sigma_delta_n_rad_correlated'].median():.1e} "
+      f"correlated on a median <delta_n_rad> of {err['delta_n_rad'].median():.3f}. Convection: "
+      f"{err['sigma_delta_n_conv'].median():.1e} per-zone, {err['sigma_delta_n_conv_correlated'].median():.1e} correlated, "
+      f"on a median term of {err['delta_n_conv'].median():.3f}. Degeneracy: {err['sigma_delta_n_deg'].median():.1e} "
+      f"per-zone, {err['sigma_delta_n_deg_correlated'].median():.1e} correlated, on {err['delta_n_deg'].median():.3f}. "
+      "Composition gradient: the term is built on d ln mu / d ln r, so independent per-zone noise is amplified by the "
+      f"inverse grid spacing (median sigma {err['sigma_delta_n_mu'].median():.1e}, median ratio sigma/term "
+      f"{rel('delta_n_mu'):.1f}), while a zone-correlated error in mu cancels in the derivative and leaves only the "
+      f"H_rho scaling (median {err['sigma_delta_n_mu_correlated'].median():.1e}). The composition term is too small to "
+      f"matter either way (max {err['delta_n_mu'].max():.3f} + per-zone sigma {err['sigma_delta_n_mu'].max():.3f}). The "
+      "nuclear-concentration term is a ratio of two radial integrals (core vs total nuclear luminosity): a 1% relative "
+      f"error that is the same in every zone cancels exactly (sigma {err['sigma_delta_n_nuc_correlated'].max():.1e}), and "
+      f"independent 1% per-zone errors give a median sigma of {err['sigma_delta_n_nuc'].median():.1e} "
       f"(max {err['sigma_delta_n_nuc'].max():.1e}) on a median term of {err['delta_n_nuc'].median():.3f}. The term is "
       f"capped at 0.5 when all nuclear burning lies inside 0.1 R, which holds for "
       f"{int((err['delta_n_nuc'] >= 0.4999).sum())} of {len(err)} snapshots; there the ratio is insensitive to input "
-      "errors, which is why the per-zone sigma is so small. An earlier "
-      "estimate that shifted every zone by 1% of the peak value (kept as `sigma_delta_n_nuc_additive_offset`, median "
-      f"{err['sigma_delta_n_nuc_additive_offset'].median():.2f}) overstated the error by adding luminosity to the "
-      "envelope. The convection, composition and degeneracy terms are zero at the centre, so their single-layer sigma "
-      "is uninformative; a full radial propagation for those terms is future work.")
+      "errors. An earlier nuclear estimate that shifted every zone by 1% of the peak value (kept as "
+      f"`sigma_delta_n_nuc_additive_offset`, median {err['sigma_delta_n_nuc_additive_offset'].median():.2f}) overstated "
+      "the error by adding luminosity to the envelope. The earlier single-layer (innermost zone) values are kept as "
+      "`*_center` columns in `driver_error_propagation.csv`; they are not the quantity used in delta_global. "
+      f"Summed in quadrature, the largest per-zone driver sigma on any snapshot is "
+      f"{max_theory_sigma:.3f}, against the anomaly threshold of 5.")
     w("")
     w(f"![Figure 4.4]({figs['drivers']})")
     w("")
