@@ -8,7 +8,7 @@ import json
 
 import numpy as np
 
-from stellar_analyzer.ui import console, success
+from stellar_analyzer.ui import success
 
 PLOT_FIELDS = {
     "density": ("rho", "Density", "g cm^-3", True),
@@ -31,26 +31,89 @@ def _series(result: dict[str, Any], field: str) -> tuple[np.ndarray, np.ndarray,
     return radius[mask], values[mask], title, unit, log_scale
 
 
-def terminal_plot(result: dict[str, Any], field: str, width: int = 68, height: int = 16) -> None:
-    x, y, title, unit, _ = _series(result, field)
+# The terminal plot fits in 72 x 20 characters: 11 columns of y labels + the grid,
+# and 5 lines (title, caption, y label, x axis, x label) + a legend line for local-n.
+PLOT_TOTAL_WIDTH, PLOT_TOTAL_HEIGHT = 72, 20
+_Y_LABEL_WIDTH = 9
+PLOT_MAX_WIDTH = PLOT_TOTAL_WIDTH - _Y_LABEL_WIDTH - 2
+PLOT_MAX_HEIGHT = PLOT_TOTAL_HEIGHT - 6
+
+PLOT_CAPTIONS = {
+    "density": "Density falls fast from the core to the surface.",
+    "pressure": "Pressure is highest in the core and drops toward the surface.",
+    "temperature": "The core is hottest; the temperature falls toward the surface.",
+    "local-n": "How squeezable the gas is, layer by layer (higher n = softer).",
+}
+
+
+def _caption(field: str, title: str, x: np.ndarray, y: np.ndarray) -> str:
+    """The plain-English caption, unless this star breaks the usual centre-to-surface fall."""
+
+    if field != "local-n" and float(x[int(np.argmax(y))]) > float(x.min()) + 0.1 * float(np.ptp(x)):
+        return f"How {title.lower()} changes from the core (left) to the surface (right)."
+    return PLOT_CAPTIONS[field]
+
+
+def terminal_plot_text(result: dict[str, Any], field: str, width: int = PLOT_MAX_WIDTH,
+                       height: int = PLOT_MAX_HEIGHT) -> str:
+    """ASCII plot of one radial profile, at most 72 columns x 20 lines."""
+
+    x, y, title, unit, log_scale = _series(result, field)
     if len(x) < 2:
         raise ValueError(f"Not enough valid values to plot {field}")
-    width = max(30, min(width, 100))
-    height = max(8, min(height, 30))
-    grid = [[" " for _ in range(width)] for _ in range(height)]
+    width = max(30, min(width, PLOT_MAX_WIDTH))
+    height = max(8, min(height, PLOT_MAX_HEIGHT))
+    caption = _caption(field, title, x, y)
+    reference = None
+    legend = None
+    if field == "local-n":
+        reference = float(result.get("global_fit", {}).get("n_global", float("nan")))
+        low, high = LOCAL_N_VIEW
+        clipped = bool(np.any((y < low) | (y > high)))
+        y = np.clip(y, low, high)
+        if np.isfinite(reference):
+            reference = float(np.clip(reference, low, high))
+            legend = f"* local n    - - - global n = {result['global_fit']['n_global']:.4g}"
+        else:
+            reference = None
+            legend = "* local n"
+        if clipped:
+            legend += f"   (outside {low:g}..{high:g}: drawn at edge)"
     xmin, xmax = float(x.min()), float(x.max())
     ymin, ymax = float(y.min()), float(y.max())
+    if reference is not None:
+        ymin, ymax = min(ymin, reference), max(ymax, reference)
     xr, yr = max(xmax - xmin, 1e-12), max(ymax - ymin, 1e-12)
+
+    grid = [[" " for _ in range(width)] for _ in range(height)]
+    if reference is not None:
+        ref_row = int(np.clip(round((ymax - reference) / yr * (height - 1)), 0, height - 1))
+        for column in range(0, width, 2):
+            grid[ref_row][column] = "-"
     columns = np.clip(((x - xmin) / xr * (width - 1)).astype(int), 0, width - 1)
     rows = np.clip(((ymax - y) / yr * (height - 1)).astype(int), 0, height - 1)
     for row, column in zip(rows, columns):
         grid[row][column] = "*"
-    console.print(f"\n[accent_bold]{title}[/accent_bold]  [muted]{unit}[/muted]")
-    console.print(f"[muted]{ymax:>10.3g} +[/muted]" + "".join(grid[0]))
-    for row in grid[1:-1]:
-        console.print("[muted]           |[/muted]" + "".join(row))
-    console.print(f"[muted]{ymin:>10.3g} +[/muted]" + "".join(grid[-1]))
-    console.print("[muted]           +" + "-" * width + " radius / R[/muted]")
+
+    y_label = "local polytropic index n (no units)" if field == "local-n" else f"{title.lower()}, {unit}"
+    name = str(result.get("input", {}).get("name", "")).encode("ascii", "replace").decode("ascii")
+    pad = " " * _Y_LABEL_WIDTH
+    lines = [f"{title} vs radius" + (f" - {name}" if name else ""), caption, f"y: {y_label}"]
+    for index, row in enumerate(grid):
+        label = f"{ymax:>{_Y_LABEL_WIDTH}.3g}" if index == 0 else f"{ymin:>{_Y_LABEL_WIDTH}.3g}" if index == height - 1 else pad
+        lines.append(f"{label} {'+' if index in (0, height - 1) else '|'}" + "".join(row).rstrip())
+    lines.append(f"{pad} +" + "-" * width)
+    left, right, middle = f"{xmin:.2g}", f"{xmax:.2g}", "x: radius (r/R)"
+    gap = width - len(left) - len(right)
+    lines.append(f"{pad}  {left}{middle.center(gap)}{right}".rstrip())
+    if legend:
+        lines.append(legend)
+    return "\n".join(line[:PLOT_TOTAL_WIDTH] for line in lines)
+
+
+def terminal_plot(result: dict[str, Any], field: str, width: int = PLOT_MAX_WIDTH, height: int = PLOT_MAX_HEIGHT) -> None:
+    print()
+    print(terminal_plot_text(result, field, width, height))
 
 
 def save_plot(result: dict[str, Any], field: str, destination: Path) -> None:

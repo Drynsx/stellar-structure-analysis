@@ -57,8 +57,12 @@ def prepare_mesa_datasets(
     output_path: str | Path,
     n_points: int = 500,
     min_samples: int = 3,
+    progress=None,
 ) -> dict:
-    """Convert snapshots from one or more MESA-Web jobs into sequence tensors."""
+    """Convert snapshots from one or more MESA-Web jobs into sequence tensors.
+
+    ``progress``, if given, is called as ``progress(done, total, item)`` as each snapshot starts.
+    """
 
     if not job_paths:
         raise ValueError("At least one MESA-Web job directory is required")
@@ -76,12 +80,17 @@ def prepare_mesa_datasets(
     # Keep the first copy only so no snapshot lands in both train and test.
     seen_snapshots: dict[bytes, tuple[str, int]] = {}
     duplicate_snapshots: list[dict] = []
+    total = sum(len(list_mesa_profiles(job)) for job in jobs) if progress is not None else None
+    done = 0
     for job_index, job in enumerate(jobs):
         snapshots = list_mesa_profiles(job)
         source_job = _portable_source_path(job)
         source_jobs.append(source_job)
         used = excluded = 0
         for snapshot in snapshots:
+            if progress is not None:
+                done += 1
+                progress(done, total, f"{Path(job).name} profile {snapshot['profile_number']}")
             model = load_mesa_web_job(job, snapshot["profile_number"])
             # Some MESA-Web tracks evolve far past the age of the universe
             # (the 0.8 Msun tracks reach tens of Gyr). The pipeline rejects
@@ -173,8 +182,13 @@ def prepare_hdf5_grid_dataset(
     output_path: str | Path,
     n_points: int = 500,
     limit: int | None = None,
+    progress=None,
 ) -> dict:
-    """Stream a radial-profile HDF5 grid into a chunked training dataset."""
+    """Stream a radial-profile HDF5 grid into a chunked training dataset.
+
+    ``progress``, if given, is called as ``progress(done, total, item)`` after each model;
+    ``total`` is ``limit`` (None when unknown).
+    """
 
     import h5py
 
@@ -204,6 +218,8 @@ def prepare_hdf5_grid_dataset(
             features[count], profiles[count] = feature, profile
             delta_n[count], delta_raw[count], n_index[count] = delta, raw_delta, fitted_n
             count += 1
+            if progress is not None:
+                progress(count, limit, f"model {count}")
         if count < 3:
             raise ValueError("At least three radial profiles are required for train/validation/test splits")
         metadata["samples"] = count

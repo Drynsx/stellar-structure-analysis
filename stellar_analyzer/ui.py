@@ -26,13 +26,6 @@ console = Console(theme=THEME)
 error_console = Console(stderr=True, theme=THEME)
 
 
-def banner() -> None:
-    title = Text(" STELLAR ", style="label")
-    title.append("  structure analysis", style="bold white")
-    console.print(Panel(title, subtitle="MESA  |  polytropes  |  physics-informed learning",
-                        subtitle_align="left", border_style="grey35", padding=(1, 2), box=box.ROUNDED))
-
-
 def command_header(command: str, context: str = "") -> None:
     line = Text("stellar", style="muted")
     line.append(f"  {command}", style="bold white")
@@ -89,7 +82,13 @@ def show_profiles(snapshots: list[dict[str, Any]]) -> None:
     console.print(f"[muted]  {len(snapshots)} snapshots available[/muted]")
 
 
-def _number(value: Any, digits: int = 4) -> str:
+DRIVER_LABELS = {"delta_n_rad": "Radiation", "delta_n_mu": "Composition", "delta_n_conv": "Convection",
+                 "delta_n_nuc": "Nuclear", "delta_n_deg": "Degeneracy"}
+
+
+def format_number(value: Any, digits: int = 4) -> str:
+    """The one number format for human output (tables, cards, gauges)."""
+
     if not isinstance(value, (int, float)):
         return str(value)
     return f"{value:.{digits}g}"
@@ -106,12 +105,12 @@ def show_analysis(result: dict[str, Any]) -> None:
     overview.add_column(style="muted", ratio=1)
     overview.add_column(justify="right", style="value", ratio=2)
     overview.add_row("State", f"[{status_style}]{status.upper()}[/{status_style}]")
-    overview.add_row("Mass", f"{_number(star['mass'])} solar masses")
-    overview.add_row("Temperature", f"{_number(star['teff'])} K")
-    overview.add_row("Age", f"{_number(star['age'])} Gyr")
-    overview.add_row("Global n", _number(fit["n_global"]))
-    overview.add_row("Reduced chi-squared", _number(fit["reduced_chi2"]))
-    overview.add_row("Anomaly score", _number(result["anomaly_score"]))
+    overview.add_row("Mass", f"{format_number(star['mass'])} solar masses")
+    overview.add_row("Temperature", f"{format_number(star['teff'])} K")
+    overview.add_row("Age", f"{format_number(star['age'])} Gyr")
+    overview.add_row("Global n", format_number(fit["n_global"]))
+    overview.add_row("Reduced chi-squared", format_number(fit["reduced_chi2"]))
+    overview.add_row("Anomaly score", format_number(result["anomaly_score"]))
     console.print(Panel(overview, title=heading, title_align="left", border_style="grey35",
                         padding=(1, 2), box=box.ROUNDED))
 
@@ -119,10 +118,8 @@ def show_analysis(result: dict[str, Any]) -> None:
                     padding=(0, 2), expand=True)
     factors.add_column("Effect")
     factors.add_column("Delta n", justify="right")
-    labels = {"delta_n_rad": "Radiation", "delta_n_mu": "Composition", "delta_n_conv": "Convection",
-              "delta_n_nuc": "Nuclear", "delta_n_deg": "Degeneracy"}
     for key, value in result["deviation_factors"].items():
-        factors.add_row(labels.get(key, key), _number(value))
+        factors.add_row(DRIVER_LABELS.get(key, key), format_number(value))
     console.print(Panel(factors, title="[label] Physical contributions [/label]", title_align="left",
                         border_style="grey35", box=box.ROUNDED, padding=(0, 1)))
 

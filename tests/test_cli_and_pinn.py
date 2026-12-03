@@ -173,7 +173,7 @@ def test_cli_renders_analysis_and_terminal_plot(capsys):
     assert main(["plot", "density", "--profile", "8", "--terminal", "--width", "30", "--height", "8"]) == 0
     output = capsys.readouterr().out
     assert "Density" in output
-    assert "radius / R" in output
+    assert "radius (r/R)" in output
 
 
 def test_cli_saves_png_plot(tmp_path):

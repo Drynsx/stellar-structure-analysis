@@ -22,8 +22,12 @@ def bootstrap_global_n(
     Teff: float,
     n_bootstrap: int = 1000,
     random_state: int | None = None,
+    progress=None,
 ) -> dict[str, np.ndarray | float | int]:
-    """Bootstrap ``n_global`` by resampling radial-density pairs."""
+    """Bootstrap ``n_global`` by resampling radial-density pairs.
+
+    ``progress``, if given, is called as ``progress(done, total, item)`` after each resample.
+    """
 
     radius = np.asarray(r_array, dtype=float)
     rho = np.asarray(rho_array, dtype=float)
@@ -36,7 +40,7 @@ def bootstrap_global_n(
 
     rng = np.random.default_rng(random_state)
     samples: list[float] = []
-    for _ in range(n_bootstrap):
+    for done in range(1, n_bootstrap + 1):
         idx = rng.integers(0, len(radius), len(radius))
         order = np.argsort(radius[idx])
         try:
@@ -44,7 +48,9 @@ def bootstrap_global_n(
             if np.isfinite(fit.n_global):
                 samples.append(float(fit.n_global))
         except Exception:
-            continue
+            pass
+        if progress is not None:
+            progress(done, n_bootstrap, f"{len(samples)} good fits")
 
     sample_arr = np.asarray(samples, dtype=float)
     if sample_arr.size == 0:

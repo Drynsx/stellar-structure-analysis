@@ -3,21 +3,28 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 from pathlib import Path
+import re
 import sys
+import traceback
 
 import numpy as np
 import pandas as pd
 from rich.panel import Panel
 
+from stellar_analyzer import __version__
+from stellar_analyzer import cli_art
+from stellar_analyzer.cli_art import Progress, add_global_flags, art_enabled, show
 from stellar_analyzer.core.deviation_drivers import ANOMALY_THRESHOLD
 from stellar_analyzer.core.data_loader import list_mesa_profiles
+from stellar_analyzer.core.errors import MissingColumnsError, MissingProfileColumnsError
 from stellar_analyzer.core.pipeline import analyze_mesa_job, analyze_profile, analyze_star, batch_analyze
 from stellar_analyzer.ui import (
-    banner, command_header, console, show_analysis, show_command_guide, show_error, show_profiles, show_workflow, success,
+    command_header, console, show_analysis, show_command_guide, show_error, show_profiles, show_workflow, success,
 )
-from stellar_analyzer.visualization import PLOT_FIELDS
+from stellar_analyzer.visualization import PLOT_FIELDS, PLOT_MAX_HEIGHT, PLOT_MAX_WIDTH
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_JOB = ROOT / "data" / "raw" / "MESA-Web_Job_03242664908"
 DEFAULT_DATASET = ROOT / "data" / "processed" / "pinn_dataset.npz"
@@ -94,8 +101,19 @@ def _ask(prompt: str, *, default: str | None = None, choices: tuple[str, ...] = 
         console.print(f"[warning]Enter {'one of ' + ', '.join(choices) if choices else 'a value'}.[/warning]")
 
 
-def _run_guide(_args) -> None:
+def _show_welcome(args, *, more_help: bool) -> None:
+    """Welcome banner + first steps. Only `stellar` (no arguments) and `stellar guide` call this,
+    once each, so the banner never appears inside another command."""
+
+    if show(args, cli_art.welcome_banner(__version__), cli_art.welcome_plain(__version__)):
+        print()
+    print(cli_art.first_steps(more_help=more_help))
+    print()
+
+
+def _run_guide(args) -> None:
     """Build and run a common command through a step-by-step prompt."""
+    _show_welcome(args, more_help=False)
     command_header("guide", "Guided command builder")
     console.print(Panel("Answer each field, or press Enter to accept the suggested value.",
                         title="[label] Guided setup [/label]", title_align="left", border_style="grey35"))
@@ -226,10 +244,24 @@ def _run_command_guide(command: str) -> None:
         raise RuntimeError("The guided command did not complete successfully.")
 
 
+HELP_TOPICS = {"star": "what the program measures: a star's layers and the polytropic index n"}
+
+
+def _show_star_topic(args) -> None:
+    """`stellar help star`: labelled star cross-section, then what n and the five drivers mean."""
+
+    command_header("help", "star")
+    if show(args, cli_art.STAR_DIAGRAM, cli_art.STAR_DIAGRAM_PLAIN):
+        print()
+    print(cli_art.STAR_EXPLANATION)
+    print()
+
+
 def _run_help(args) -> None:
     command = args.topic
     if command is None:
-        rows = [
+        rows = [(name, description) for name, description in HELP_TOPICS.items()]
+        rows += [
             (name, "interactive: " + guide["examples"][0].replace(".\\stellar ", ".\\stellar ") + "  |  use --guide to answer questions")
             for name, guide in COMMAND_GUIDES.items()
         ]
@@ -237,6 +269,7 @@ def _run_help(args) -> None:
             "help",
             rows,
             [
+                ".\\stellar help star",
                 ".\\stellar help screen",
                 ".\\stellar screen --guide",
                 ".\\stellar analyze --guide",
@@ -244,7 +277,11 @@ def _run_help(args) -> None:
             ],
         )
         return
+    if command == "star":
+        _show_star_topic(args)
+        return
     if command == "all":
+        _show_star_topic(args)
         for name in COMMAND_GUIDES:
             guide = COMMAND_GUIDES[name]
             show_command_guide(name, guide["rows"], guide["examples"])
@@ -369,6 +406,27 @@ def _run_analyze(args) -> None:
         show_workflow(["Loaded stellar profile", "Validated and normalized 500 radial samples",
                        "Fitted global and piecewise polytropes", "Calculated physical deviations"])
         show_analysis(result)
+        if art_enabled(args):
+            print(cli_art.analysis_card(result))
+            print(cli_art.next_step(*_analyze_next_step(args, result)))
+
+
+def _quote(value: object) -> str:
+    text = str(value)
+    return f'"{text}"' if " " in text else text
+
+
+def _analyze_next_step(args, result: dict) -> tuple[str, str]:
+    """The exact follow-up command for an analysis, and why to run it."""
+
+    if args.source == "mesa":
+        command = f".\\stellar plot local-n --profile {result['source']['profile_number']}"
+        if Path(args.job).resolve() != DEFAULT_JOB.resolve():
+            command += f" --job {_quote(args.job)}"
+        return command, "see where n changes inside the star"
+    if args.source == "profile":
+        return f".\\stellar validate-external profile {_quote(args.path)}", "compare with the Sun's model"
+    return ".\\stellar help star", "what these numbers mean"
 
 
 def _run_plot(args) -> None:
@@ -392,7 +450,8 @@ def _run_batch(args) -> None:
         return
     command_header("batch", Path(args.input).name)
     frame = pd.read_csv(args.input)
-    result = batch_analyze(frame)
+    with Progress("Analyzing catalog", len(frame), args=args) as progress:
+        result = batch_analyze(frame, progress=progress.callback)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     result.to_csv(output, index=False)
@@ -408,44 +467,72 @@ def _run_screen(args) -> None:
         required = {"mass", "teff", "age"}
         missing = required.difference(frame.columns)
         if missing:
-            raise ValueError(f"Catalog is missing columns: {', '.join(sorted(missing))}")
-        for index, row in frame.iterrows():
-            name = str(row.get("name", f"star_{index + 1}"))
-            result = analyze_star({
-                "name": name,
-                "mass": float(row["mass"]),
-                "teff": float(row["teff"]),
-                "metallicity": float(row.get("metallicity", 0.0)),
-                "age": float(row["age"]),
-            })
-            records.append(_screening_record(name, result))
+            raise MissingColumnsError(f"Catalog is missing columns: {', '.join(sorted(missing))}", missing,
+                                      args.input, required=["mass", "teff", "age"])
+        with Progress("Screening stars", len(frame), args=args) as progress:
+            for index, row in frame.iterrows():
+                name = str(row.get("name", f"star_{index + 1}"))
+                result = analyze_star({
+                    "name": name,
+                    "mass": float(row["mass"]),
+                    "teff": float(row["teff"]),
+                    "metallicity": float(row.get("metallicity", 0.0)),
+                    "age": float(row["age"]),
+                })
+                records.append(_screening_record(name, result))
+                progress.update(len(records), f"star: {name}")
     elif args.source == "mesa":
         snapshots = list_mesa_profiles(args.job)
         selected = [item for item in snapshots if args.profile is None or int(item["profile_number"]) in args.profile]
-        for item in selected:
-            profile_number = int(item["profile_number"])
-            result = analyze_mesa_job(args.job, profile_number)
-            records.append(_screening_record(f"profile_{profile_number}", result))
+        with Progress("Screening stars", len(selected), args=args) as progress:
+            for item in selected:
+                profile_number = int(item["profile_number"])
+                result = analyze_mesa_job(args.job, profile_number)
+                records.append(_screening_record(f"profile_{profile_number}", result))
+                progress.update(len(records), f"star: profile{profile_number}.data")
     else:
         paths = getattr(args, "path", [])
         if args.source == "folder":
+            if not args.folder.is_dir():
+                raise FileNotFoundError(f"Profile folder not found: {args.folder}")
             paths = sorted(
                 item for item in args.folder.rglob("*")
                 if item.is_file() and item.suffix.lower() in PROFILE_EXTENSIONS
             )
             if not paths:
                 raise ValueError(f"No supported profile files found in {args.folder}")
-        for path in paths:
-            result = analyze_profile(path, n_points=args.points)
-            records.append(_screening_record(path.stem, result))
+        with Progress("Screening stars", len(paths), args=args) as progress:
+            for path in paths:
+                result = analyze_profile(path, n_points=args.points)
+                records.append(_screening_record(path.stem, result))
+                progress.update(len(records), f"star: {path.name}")
 
     if not records:
         raise ValueError("No stars/profiles were available for anomaly screening")
     if args.output or args.terminal:
-        _write_records(records, args.output, args.format)
-    else:
-        from stellar_analyzer.visualization import show_screen_window
+        _write_records(records, args.output, args.format or "json")
+        return
+    _print_screen_summary(args, records)
+    from stellar_analyzer.visualization import show_screen_window
+    try:
         show_screen_window(records)
+    except Exception as exc:  # no Tkinter, no display, or the window failed to open
+        if getattr(args, "debug", False):
+            traceback.print_exc()
+        print(f"\nThe desktop table could not open ({type(exc).__name__}); the results are above.")
+        print(f"To save them:  .\\stellar screen {args.source} ... --format csv --output results.csv")
+
+
+def _print_screen_summary(args, records: list[dict]) -> None:
+    """Terminal table + tally for screening in window mode (never in --terminal/--output mode)."""
+
+    print(cli_art.screen_table(records))
+    print()
+    print(cli_art.screen_tally(records))
+    if len(records) == 1 and art_enabled(args):
+        record = records[0]
+        print()
+        print(cli_art.anomaly_gauge(float(record["delta_global"]), anomalous=record["classification"] == "Anomaly"))
 
 
 def _run_uncertainty(args) -> None:
@@ -455,10 +542,11 @@ def _run_uncertainty(args) -> None:
 
     result = analyze_mesa_job(args.job, args.profile)
     profile = result["profile"]
-    bootstrap = bootstrap_global_n(
-        np.asarray(profile["radius"]), np.asarray(profile["rho"]),
-        float(result["input"]["teff"]), args.bootstrap, args.seed,
-    )
+    with Progress("Bootstrap resamples", args.bootstrap, args=args) as progress:
+        bootstrap = bootstrap_global_n(
+            np.asarray(profile["radius"]), np.asarray(profile["rho"]),
+            float(result["input"]["teff"]), args.bootstrap, args.seed, progress=progress.callback,
+        )
     samples = bootstrap.pop("samples")
     if args.include_samples:
         bootstrap["samples"] = samples.tolist()
@@ -478,10 +566,14 @@ def _run_prepare(args) -> None:
 
     if args.grid:
         output = args.output or ROOT / "data" / "processed" / "pinn_grid.h5"
-        _write_json(prepare_hdf5_grid_dataset(args.grid, output, args.points, args.limit))
+        with Progress("Preparing PINN data", args.limit, args=args) as progress:
+            summary = prepare_hdf5_grid_dataset(args.grid, output, args.points, args.limit, progress=progress.callback)
     else:
         jobs = args.job or [DEFAULT_JOB]
-        _write_json(prepare_mesa_datasets(jobs, args.output or DEFAULT_DATASET, args.points, args.min_samples))
+        with Progress("Preparing PINN data", args=args) as progress:
+            summary = prepare_mesa_datasets(jobs, args.output or DEFAULT_DATASET, args.points, args.min_samples,
+                                            progress=progress.callback)
+    _write_json(summary)
 
 
 def _training_config(args):
@@ -605,20 +697,85 @@ def _run_validate(args) -> None:
     _write_json(value, args.output)
 
 
+GLOBAL_FLAG_NAMES = frozenset(flag for flag, _, _ in cli_art.GLOBAL_FLAGS)
+_INVALID_CHOICE = re.compile(
+    r"argument (?P<arg>[^:]+): invalid choice: (?P<value>'[^']*'|\S+) \(choose from (?P<choices>.*)\)$"
+)
+# argv of the running command, so parser errors (raised before args exist) can honour --no-art/--debug.
+_active_argv: list[str] = []
+
+
+def _plain_notices(argv: list[str]) -> bool:
+    return "--no-art" in argv or cli_art.art_disabled_by_user(None)
+
+
+class StellarArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser whose "invalid choice" errors suggest the closest valid word."""
+
+    def error(self, message: str):
+        match = _INVALID_CHOICE.search(message)
+        if match is None:
+            super().error(message)
+        value = match["value"].strip("'")
+        choices = [item.strip().strip("'") for item in match["choices"].split(",")]
+        close = difflib.get_close_matches(value, choices, n=1, cutoff=0.5)
+        noun = "command" if match["arg"] in {"command", "source"} else f"value for {match['arg']}"
+        hint = f"Did you mean:  .\\{self.prog} {close[0]}" if close else f"Choices: {', '.join(choices)}"
+        notice = cli_art.error_notice(f"Unknown {noun}: {value}", hint, f"See every option:  .\\{self.prog} --help",
+                                      plain=_plain_notices(_active_argv))
+        print(notice, file=sys.stderr)
+        if "--debug" in _active_argv:
+            print(f"{self.prog}: error: {message}", file=sys.stderr)
+        self.exit(2)
+
+
+def _friendly_notice(exc: BaseException, plain: bool) -> str | None:
+    """A beginner-friendly 3-line notice for the common input mistakes, or None."""
+
+    if isinstance(exc, MissingProfileColumnsError):
+        return cli_art.error_notice(
+            f"No radius, density or pressure columns in {Path(exc.path).name}",
+            "MIST track tables are not radial profiles (no layer data).",
+            "Which files work: data\\raw\\mist_grid\\README.md", plain=plain)
+    if isinstance(exc, MissingColumnsError):
+        where = f" in {Path(exc.path).name}" if exc.path else ""
+        return cli_art.error_notice(
+            f"CSV catalog{where} is missing columns: {', '.join(exc.missing)}",
+            f"Its first (header) line must name: {', '.join(exc.required or exc.missing)}",
+            "Example header line:  name,mass,teff,metallicity,age", plain=plain)
+    if isinstance(exc, FileNotFoundError):
+        path = getattr(exc, "filename", None) or str(exc).split(": ", 1)[-1]
+        return cli_art.error_notice(
+            "File or folder not found", f"Looked for: {path}",
+            "Check the spelling, or list the example data:  .\\stellar profiles", plain=plain)
+    return None
+
+
+def _report_error(exc: BaseException, argv: list[str]) -> None:
+    notice = _friendly_notice(exc, _plain_notices(argv))
+    if notice is None:
+        show_error(str(exc))
+    else:
+        print(notice, file=sys.stderr)
+    if "--debug" in argv:
+        traceback.print_exception(exc)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = StellarArgumentParser(
         prog="stellar",
         description="Explore stellar structure, MESA profiles, and PINN models.",
         epilog="New here? Run '.\\stellar guide' for a step-by-step command builder.",
     )
-    parser.add_argument("--version", action="version", version="stellar-analyzer 0.3.0")
+    parser.add_argument("--version", action="version", version=f"stellar-analyzer {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
     guide = commands.add_parser("guide", help="build a command interactively, one question at a time")
     guide.set_defaults(func=_run_guide)
 
     help_command = commands.add_parser("help", help="show a compact guide card for a command")
-    help_command.add_argument("topic", nargs="?", choices=[*COMMAND_GUIDES.keys(), "all"], help="command to explain")
+    help_command.add_argument("topic", nargs="?", choices=[*HELP_TOPICS, *COMMAND_GUIDES.keys(), "all"],
+                              help="command to explain, or 'star' for what the program measures")
     help_command.set_defaults(func=_run_help)
 
     profiles = commands.add_parser("profiles", help="list snapshots in a MESA-Web job")
@@ -655,8 +812,8 @@ def build_parser() -> argparse.ArgumentParser:
     plot.add_argument("--save", type=Path, help="also save a high-resolution PNG")
     plot.add_argument("--save-only", action="store_true", help="save the PNG without opening a graph window")
     plot.add_argument("--terminal", action="store_true", help="draw an ASCII graph instead of opening the desktop window")
-    plot.add_argument("--width", type=int, default=68)
-    plot.add_argument("--height", type=int, default=16)
+    plot.add_argument("--width", type=int, default=PLOT_MAX_WIDTH, help=f"plot columns for --terminal (max {PLOT_MAX_WIDTH})")
+    plot.add_argument("--height", type=int, default=PLOT_MAX_HEIGHT, help=f"plot rows for --terminal (max {PLOT_MAX_HEIGHT})")
     plot.add_argument("--guide", action="store_true", help="show a guided command card")
     plot.set_defaults(func=_run_plot)
 
@@ -681,7 +838,8 @@ def build_parser() -> argparse.ArgumentParser:
     screen_folder.add_argument("--points", type=int, default=500)
     for screen_source in (screen_catalog, screen_mesa, screen_profile, screen_folder):
         screen_source.add_argument("--output", type=Path)
-        screen_source.add_argument("--format", choices=("json", "csv"), default="json")
+        screen_source.add_argument("--format", choices=("json", "csv"), default=None,
+                                   help="json (default) or csv, for --output and --terminal")
         screen_source.add_argument("--terminal", action="store_true", help="print the anomaly array instead of opening the desktop table")
         screen_source.add_argument("--guide", action="store_true", help="show a guided command card")
         screen_source.set_defaults(func=_run_screen)
@@ -772,16 +930,20 @@ def build_parser() -> argparse.ArgumentParser:
     validate.add_argument("--output")
     validate.add_argument("--guide", action="store_true", help="show a guided command card")
     validate.set_defaults(func=_run_validate)
+
+    add_global_flags(parser)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    global _active_argv
+    effective_argv = list(sys.argv[1:] if argv is None else argv)
+    _active_argv = effective_argv
     try:
         parser = build_parser()
-        effective_argv = sys.argv[1:] if argv is None else argv
-        if not effective_argv:
-            banner()
-            console.print("[muted]Start with[/muted]  [accent].\\stellar profiles[/accent]  [muted]or[/muted]  [accent].\\stellar --help[/accent]")
+        if all(item in GLOBAL_FLAG_NAMES for item in effective_argv):  # `stellar`, `stellar --no-art`, ...
+            flags = argparse.Namespace(**{dest: flag in effective_argv for flag, dest, _ in cli_art.GLOBAL_FLAGS})
+            _show_welcome(flags, more_help=True)
             return 0
         if "--guide" in effective_argv:
             topic = next((item for item in effective_argv if item in COMMAND_GUIDES), "screen")
@@ -791,7 +953,7 @@ def main(argv: list[str] | None = None) -> int:
         args.func(args)
         return 0
     except (FileNotFoundError, ValueError, ImportError, RuntimeError) as exc:
-        show_error(str(exc))
+        _report_error(exc, effective_argv)
         return 2
 
 

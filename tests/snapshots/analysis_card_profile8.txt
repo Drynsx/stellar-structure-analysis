@@ -1,0 +1,10 @@
++----------------------------------------------------------------------+
+| MESA profile8.data | 0.9999 solar masses | 4.6 Gyr | 5748 K          |
+| Global n = 3.085   close to the Sun-like value (n = 3)               |
+| Largest driver: Nuclear (delta n = 0.2185)                           |
+| delta_global = 1.279   verdict: NORMAL                               |
+| 0 [======..................|........................] 10             |
+|          ^ you are here    ^ anomaly line (5.0)                      |
+| Normal: the physical drivers explain this star's structure.          |
+| Note: big convection or surface spikes alone are NOT anomalies.      |
++----------------------------------------------------------------------+

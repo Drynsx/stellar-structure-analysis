@@ -10,6 +10,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from stellar_analyzer.core.errors import MissingProfileColumnsError
+
 
 CANONICAL_COLUMNS = {
     "radius": ("r", "radius", "rad", "radius_cm", "normalized_radius", "r_rsun", "r/R"),
@@ -69,7 +71,7 @@ def _read_mesa_profile(path: Path) -> StellarModel:
     metadata, frame = _mesa_sections(path)
     arrays = _canonicalize_frame(frame)
     if not {"radius", "rho", "pressure"}.issubset(arrays):
-        raise ValueError(f"MESA profile lacks radius, density, or pressure columns: {path}")
+        raise MissingProfileColumnsError(f"MESA profile lacks radius, density, or pressure columns: {path}", path)
 
     metadata.update(
         {
@@ -164,6 +166,7 @@ def _canonicalize_mapping(values: dict[str, np.ndarray]) -> dict[str, np.ndarray
 
 def _read_ascii(path: Path) -> StellarModel:
     read_errors: list[str] = []
+    read_a_table = False
     for kwargs in (
         {"comment": "#", "sep": None, "engine": "python"},
         {"comment": "#", "sep": r"\s+", "engine": "python"},
@@ -172,13 +175,17 @@ def _read_ascii(path: Path) -> StellarModel:
         try:
             df = pd.read_csv(path, **kwargs)
             if len(df.columns) > 1 and not df.empty:
+                read_a_table = True
                 arrays = _canonicalize_frame(df)
                 if arrays:
                     return StellarModel(arrays=arrays, metadata={"format": "ascii"}, source_path=str(path))
         except Exception as exc:  # pragma: no cover - collected for a useful final error.
             read_errors.append(str(exc))
 
-    raise ValueError(f"Could not parse stellar profile text file {path}: {' | '.join(read_errors)}")
+    message = f"Could not parse stellar profile text file {path}: {' | '.join(read_errors)}"
+    if read_a_table:  # a readable table, just not a radial profile (e.g. a MIST evolutionary track)
+        raise MissingProfileColumnsError(message, path)
+    raise ValueError(message)
 
 
 def iter_hdf5_profiles(path: str | Path, limit: int | None = None):
@@ -287,7 +294,9 @@ def _read_astropy_table(path: Path, table_format: str) -> StellarModel:
                 units[canonical] = column_units[_normalize_name(alias)]
                 break
     if not {"radius", "rho", "pressure"}.issubset(arrays):
-        raise ValueError(f"No radial profile found in {path}; radius, density and pressure columns are required")
+        raise MissingProfileColumnsError(
+            f"No radial profile found in {path}; radius, density and pressure columns are required", path
+        )
     metadata = {"format": table_format, "column_units": column_units, "units": units}
     metadata.update({_normalize_name(key): value for key, value in table.meta.items()
                      if isinstance(value, (str, int, float, bool))})

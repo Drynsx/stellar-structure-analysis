@@ -22,6 +22,7 @@ from stellar_analyzer.core.deviation_drivers import (
 from stellar_analyzer.core.global_fit import fit_global_polytrope
 from stellar_analyzer.core.local_fit import calculate_local_n_with_diagnostics
 from stellar_analyzer.core.piecewise_fit import fit_piecewise
+from stellar_analyzer.core.errors import MissingColumnsError
 from stellar_analyzer.core.data_loader import StellarModel, load_mesa_web_job, load_stellar_model
 from stellar_analyzer.core.preprocess import preprocess_profile
 
@@ -279,15 +280,24 @@ def _fast_row(row: Any) -> dict[str, float | str]:
     }
 
 
-def batch_analyze(frame: Any):
-    """Analyze many stars with a vectorized surrogate path suited for large CSVs."""
+def batch_analyze(frame: Any, progress: Any = None):
+    """Analyze many stars with a vectorized surrogate path suited for large CSVs.
+
+    ``progress``, if given, is called as ``progress(done, total, item)`` after each row.
+    """
 
     import pandas as pd
 
     required = {"mass", "teff", "metallicity", "age"}
     missing = required.difference(frame.columns)
     if missing:
-        raise ValueError(f"Batch input is missing columns: {', '.join(sorted(missing))}")
+        raise MissingColumnsError(f"Batch input is missing columns: {', '.join(sorted(missing))}", missing,
+                                  required=["mass", "teff", "metallicity", "age"])
 
-    results = pd.DataFrame([_fast_row(row) for _, row in frame.iterrows()], index=frame.index)
+    rows = []
+    for _, row in frame.iterrows():
+        rows.append(_fast_row(row))
+        if progress is not None:
+            progress(len(rows), len(frame), f"row {len(rows)}")
+    results = pd.DataFrame(rows, index=frame.index)
     return pd.concat([frame.reset_index(drop=True), results.reset_index(drop=True)], axis=1)

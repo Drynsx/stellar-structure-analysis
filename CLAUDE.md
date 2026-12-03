@@ -130,8 +130,13 @@ other raw jobs (~6.5 GB) live on the author's disk, listed in
 excluded everywhere, and excluded snapshots (age, piecewise success=False) are
 reported as their own line item in Section 4.3, never dropped silently.
 
-**UI/output**: `ui.py` wraps `rich` console output (banners, tables, guides,
-error formatting) used by the CLI; `visualization.py` (`PLOT_FIELDS`) renders
+**UI/output**: `ui.py` wraps `rich` console output (tables, guides, error
+formatting) used by the CLI; `cli_art.py` holds every piece of beginner ASCII
+art (welcome banner, `help star` diagram, analyze card, anomaly gauge, screen
+table, `[ ! ]` error notices, stderr progress bar) and the rules for showing it
+(`art_enabled`: never with machine output or non-TTY stdout; `--no-art` /
+`STELLAR_NO_ART`; 72 columns; pure ASCII unless `--fancy`). New art goes there
+and into `ART_PIECES` so `tests/test_cli_art.py` checks it; `visualization.py` (`PLOT_FIELDS`) renders
 Tkinter desktop graph windows and terminal/PNG plots for radial profiles;
 `stellar-graphs.pyw` is a no-terminal Windows entry point into the same
 graph workspace.
