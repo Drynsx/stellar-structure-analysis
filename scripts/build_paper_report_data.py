@@ -22,7 +22,8 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from stellar_analyzer.core.data_loader import (
-    deduplicate_mesa_jobs, list_mesa_profiles, load_mesa_web_job, read_mesa_profile_header,
+    deduplicate_mesa_jobs, list_mesa_profiles, load_mesa_web_job, mesa_profile_fingerprint,
+    read_mesa_profile_header,
 )
 from stellar_analyzer.core.evolution_stage import classify_evolution_stage
 from stellar_analyzer.core.constants import G_CGS, K_B_CGS, M_P_CGS
@@ -195,6 +196,12 @@ PIECEWISE_EXCLUSION_REASON = (
     "the continuity constraint was met. The fit is retained in the Part 1 tables but the snapshot is not "
     "counted in the anomaly rate."
 )
+DUPLICATE_SNAPSHOT_REASON = (
+    "Same MESA model as a snapshot of an earlier track: the profile matches it in every header scalar and "
+    "radial value (only the run date differs). This happens when one star is run twice at different profile "
+    "cadences (the two 0.8 Msun jobs). The copy is dropped before the per-track subsample so no snapshot is "
+    "screened or counted twice; it is not part of N_total."
+)
 OVERLAP_PRIORITY = (
     "age first: a snapshot older than 14 Gyr whose piecewise fit is also non-converged is counted once, "
     "under age"
@@ -276,6 +283,7 @@ def summarize_anomaly_screening(
     track_pool: list[dict] | None = None,
     max_snapshots_per_job: int | None = None,
     piecewise_pool: list[dict] | None = None,
+    duplicate_snapshots: list[dict] | None = None,
 ) -> dict:
     """Anomaly rate over N_main = N_total - N_late - N_stuck, with both exclusion groups itemised.
 
@@ -286,6 +294,9 @@ def summarize_anomaly_screening(
     ``piecewise_pool`` optionally holds one row per snapshot aged 14 Gyr or less (every snapshot
     of every track) with ``track_id``, ``profile_number``, ``piecewise_success`` and ``message``.
     Neither pool count enters the reconciliation; both are context for the screened counts.
+    ``duplicate_snapshots`` optionally lists snapshots dropped before sampling because an earlier
+    track holds the same model (``track_id``, ``profile_number``, ``model_number``, ``age_gyr``,
+    ``duplicate_of_track_id``, ``duplicate_of_profile_number``); they are outside N_total.
     """
 
     groups: dict[str, list[dict]] = {EXCLUSION_NONE: [], EXCLUSION_AGE: [], EXCLUSION_PIECEWISE: []}
@@ -358,6 +369,23 @@ def summarize_anomaly_screening(
         }
     if piecewise_pool is not None:
         summary["excluded"]["piecewise_success_false"]["track_pool"] = summarize_piecewise_pool(piecewise_pool)
+    if duplicate_snapshots is not None:
+        dup_tracks = list(dict.fromkeys(row["track_id"] for row in duplicate_snapshots))
+        summary["duplicates_dropped_before_sampling"] = {
+            "count_scope": "every snapshot of each track, before the age split and the per-track subsample",
+            "count": len(duplicate_snapshots),
+            "aged_14_gyr_or_less": sum(float(row["age_gyr"]) <= AGE_LIMIT_GYR for row in duplicate_snapshots),
+            "older_than_14_gyr": sum(float(row["age_gyr"]) > AGE_LIMIT_GYR for row in duplicate_snapshots),
+            "per_track": {
+                track: {
+                    "count": sum(row["track_id"] == track for row in duplicate_snapshots),
+                    "duplicate_of": sorted({row["duplicate_of_track_id"] for row in duplicate_snapshots
+                                            if row["track_id"] == track}),
+                }
+                for track in dup_tracks
+            },
+            "reason": DUPLICATE_SNAPSHOT_REASON,
+        }
     return summary
 
 
@@ -416,6 +444,15 @@ def _screen_late_snapshots(late_snapshots: list[dict], job_index: dict[str, int]
             )
         rows.append(row)
     return rows
+
+
+def _write_duplicate_snapshots(part3: Path, duplicate_snapshots: list[dict]) -> None:
+    columns = ["track_id", "profile_number", "model_number", "age_gyr", "duplicate_of_track_id",
+               "duplicate_of_profile_number"]
+    rows = [{key: row[key] for key in columns} for row in duplicate_snapshots]
+    if not rows:
+        rows = [{key: "" for key in columns}]
+    _write_csv(part3 / "duplicate_snapshots.csv", rows)
 
 
 def _write_anomaly_screening(part3: Path, screening_rows: list[dict], summary: dict, coverage: str) -> None:
@@ -673,6 +710,17 @@ def _excluded_snapshots_section(screening_rows: list[dict], summary: dict) -> st
             + ". They count in \\(N_{late}\\) but not in the sensitivity rate below.",
             "",
         ]
+    dups = summary.get("duplicates_dropped_before_sampling")
+    if dups and dups["count"]:
+        lines += [
+            f"Before sampling, {dups['count']} snapshot(s) were dropped as copies of a snapshot of an earlier "
+            f"track ({dups['aged_14_gyr_or_less']} aged {AGE_LIMIT_GYR:g} Gyr or less, {dups['older_than_14_gyr']} "
+            "older): "
+            + "; ".join(f"{track} {info['count']} (copies of {', '.join(info['duplicate_of'])})"
+                        for track, info in dups["per_track"].items())
+            + f". {DUPLICATE_SNAPSHOT_REASON} The list is `duplicate_snapshots.csv`.",
+            "",
+        ]
     pool = age.get("track_pool")
     if pool and pool["count"]:
         lines += [
@@ -870,9 +918,34 @@ Important interpretation notes:
     age_exclusions: list[dict] = []
     late_snapshots: list[dict] = []
     in_range_pool: list[dict] = []
+    # Jobs with different inlists can still save the same model (one star run at two
+    # profile cadences). Keep the first track's copy only, as training_data.py does, so
+    # no snapshot is screened or counted twice; the copies are reported, not hidden.
+    seen_profiles: dict[str, tuple[str, int]] = {}
+    duplicate_snapshots: list[dict] = []
+
+    def _drop_duplicates(source_job: Path, job_snapshots: list[dict]) -> list[dict]:
+        kept = []
+        for snap in job_snapshots:
+            key = mesa_profile_fingerprint(snap["path"])
+            if key in seen_profiles:
+                first_track, first_profile = seen_profiles[key]
+                duplicate_snapshots.append({
+                    "track_id": source_job.name, "profile_number": int(snap["profile_number"]),
+                    "model_number": int(snap["model_number"]), "age_gyr": _star_age_gyr(snap["path"]),
+                    "duplicate_of_track_id": first_track, "duplicate_of_profile_number": first_profile,
+                })
+                continue
+            seen_profiles[key] = (source_job.name, int(snap["profile_number"]))
+            kept.append(snap)
+        if len(kept) < len(job_snapshots):
+            print(f"  {source_job.name}: dropped {len(job_snapshots) - len(kept)}/{len(job_snapshots)} snapshots "
+                  "already present in an earlier track")
+        return kept
 
     def _select(source_job: Path) -> list[dict]:
-        job_snapshots = sorted(list_mesa_profiles(source_job), key=lambda snap: snap["model_number"])
+        job_snapshots = _drop_duplicates(
+            source_job, sorted(list_mesa_profiles(source_job), key=lambda snap: snap["model_number"]))
         ages = {snap["profile_number"]: _star_age_gyr(snap["path"]) for snap in job_snapshots}
         if any(age < 0.0 for age in ages.values()):
             raise ValueError(f"{source_job.name}: negative star_age in a MESA profile header")
@@ -892,6 +965,7 @@ Important interpretation notes:
             "track_id": source_job.name,
             "initial_mass_msun": float(read_mesa_profile_header(job_snapshots[0]["path"])["initial_mass"]),
             "total_snapshots": len(job_snapshots),
+            "duplicates_dropped": sum(row["track_id"] == source_job.name for row in duplicate_snapshots),
             "count": len(over_age),
             "oldest_excluded_age_gyr": max(over_age) if over_age else "",
         })
@@ -1229,7 +1303,9 @@ Important interpretation notes:
         })
     screening_rows += _screen_late_snapshots(late_snapshots, job_index)
     anomaly_summary = summarize_anomaly_screening(screening_rows, age_exclusions, max_snapshots_per_job,
-                                                  piecewise_pool=scan_piecewise_pool(in_range_pool))
+                                                  piecewise_pool=scan_piecewise_pool(in_range_pool),
+                                                  duplicate_snapshots=duplicate_snapshots)
+    _write_duplicate_snapshots(part3, duplicate_snapshots)
     _write_anomaly_screening(part3, screening_rows, anomaly_summary, _coverage_sentence(source_rows))
     multitrack = assess_multitrack_manifest(source_rows)
     _write_json(

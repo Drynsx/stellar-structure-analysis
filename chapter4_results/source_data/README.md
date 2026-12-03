@@ -39,6 +39,14 @@ or below the random-split loss for 1.5, 1.8 and 2 Msun on every seed, close to i
 above it at the extrapolation stars (0.8, 5 Msun) and at 1.0-1.2 Msun. The 0.8 and 1.0 Msun stars have
 only 9 and 8 snapshots, so their estimates are noisy.
 
+Per-star loss on the random split (`scripts/per_star_random_split.py`, same seeds; full table in
+`outputs/per_star_random_split/summary.md`) separates the two failure kinds. 1.2 Msun is fitted well when its
+snapshots are in training (test loss 0.0108, below the overall 0.0175) but is 6-28x worse when held out, so it
+lacks coverage from neighbouring stars (below it only 0.8 and 1.0 Msun, 17 snapshots). 0.8 and 1.0 Msun have
+high training loss even when seen (0.20 and 0.14 vs median 0.0147 over stars) and only 0-5 test snapshots per
+seed, so the random-split baseline barely measures them. In this checkpoint (seed 42) the 0.8 Msun star has no
+test snapshot and 1.0 Msun has one.
+
 ## Attention heads
 
 See `outputs/attention_heads_comparison_dedup_12track/summary.md` (1 vs 4 heads, 3 seeds, 1605 snapshots,

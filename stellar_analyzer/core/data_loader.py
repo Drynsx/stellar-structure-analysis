@@ -459,6 +459,26 @@ def mesa_job_fingerprint(job_path: str | Path) -> str | None:
     return hashlib.sha256(inlist.read_bytes()).hexdigest() if inlist.is_file() else None
 
 
+def mesa_profile_fingerprint(profile_path: str | Path) -> str:
+    """SHA-256 of one MESA profile's content, ignoring the header ``date`` field.
+
+    Jobs with different inlists can still save the same model, e.g. one star run
+    twice at different profile cadences. Those files differ only in the run date,
+    so this fingerprint matches them while any real difference in the header
+    scalars or the radial data gives a different one.
+    """
+
+    lines = Path(profile_path).read_text(encoding="utf-8", errors="replace").splitlines()
+    if len(lines) < 3:
+        raise ValueError(f"{profile_path}: not a MESA profile (fewer than 3 lines)")
+    names, values = lines[1].split(), lines[2].split()
+    header = [f"{name}={value}" for name, value in zip(names, values) if name != "date"]
+    digest = hashlib.sha256("\n".join(header).encode("utf-8"))
+    for line in lines[3:]:
+        digest.update(b"\n" + line.encode("utf-8"))
+    return digest.hexdigest()
+
+
 def deduplicate_mesa_jobs(job_paths) -> tuple[list[Path], dict[str, str]]:
     """Drop jobs whose inlist duplicates an earlier job's.
 

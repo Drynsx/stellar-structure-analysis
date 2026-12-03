@@ -21,6 +21,7 @@ Copies of the evidence files the Chapter 4 numbers are read from.
 | `anomaly_screening.csv` | `paper_report_data/03_part3_global_comparison/anomaly_screening.csv` | Classification per snapshot |
 | `anomaly_rate_summary.json` | `paper_report_data/03_part3_global_comparison/anomaly_rate_summary.json` | Anomaly rate and exclusion counts |
 | `excluded_snapshots.csv` | `paper_report_data/03_part3_global_comparison/excluded_snapshots.csv` | Excluded snapshots with reasons |
+| `duplicate_snapshots.csv` | `paper_report_data/03_part3_global_comparison/duplicate_snapshots.csv` | Snapshots dropped as copies of an earlier track's snapshot |
 | `section_4_3_anomaly_screening.md` | `paper_report_data/03_part3_global_comparison/section_4_3_anomaly_screening.md` | Full Section 4.3 text and table |
 | `training_readiness.json` | `paper_report_data/04_part4_computational_implementation/machine_learning/training_readiness.json` | PINN metrics, LOTO, attention comparison |
 | `external_validation.csv` | `paper_report_data/04_part4_computational_implementation/validation/external_validation.csv` | Model S / Kepler LEGACY comparison |

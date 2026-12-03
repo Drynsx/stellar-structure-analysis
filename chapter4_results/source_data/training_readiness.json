@@ -77,7 +77,7 @@
     "train_loss": 0.02127557128874792,
     "validation_loss": 0.007541562430560589
   },
-  "evidence_package_models": 75,
+  "evidence_package_models": 73,
   "evidence_package_tracks": 10,
   "evidence_package_distinct_stars": 9,
   "paper_target_models": 50000,

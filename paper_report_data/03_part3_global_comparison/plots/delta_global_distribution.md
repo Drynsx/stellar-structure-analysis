@@ -1,6 +1,6 @@
 # delta_global Distribution and Anomaly Screening
 
-`delta_global` per star vs. the +/-5 anomaly threshold (`stellar_analyzer/core/deviation_drivers.py::ANOMALY_THRESHOLD`). Current evidence: 62 Normal, 13 flagged as anomalous, out of the bundled sample.
+`delta_global` per star vs. the +/-5 anomaly threshold (`stellar_analyzer/core/deviation_drivers.py::ANOMALY_THRESHOLD`). Current evidence: 60 Normal, 13 flagged as anomalous, out of the bundled sample.
 
 **Three interpretation cases** (Chapter 3, Part 3):
 1. `|delta_global| <= threshold` and drivers explain most of the observed deviation -> Normal, structure fully accounted for by known physics.

@@ -18,13 +18,11 @@ mesa_model_j02_4600_profile_99,True,5218996048.516113,True,True,True,False,0.361
 mesa_model_j02_5800_profile_123,True,4492770835.25293,True,True,True,False,0.3684405080508691,Hydrostatic-equilibrium residual is elevated across the stellar interior
 mesa_model_j02_7050_profile_148,True,4292867235.9421387,True,True,True,False,0.38765135635162384,Hydrostatic-equilibrium residual is elevated across the stellar interior
 mesa_model_j02_8250_profile_172,True,3283186770.5317383,True,True,True,False,0.3073546409522118,Hydrostatic-equilibrium residual is elevated across the stellar interior
-mesa_model_j03_0001_profile_01,True,3292853643.269287,True,True,True,True,0.19955836564052087,
 mesa_model_j03_0050_profile_02,True,3249822032.1445312,True,True,True,True,0.2264915939166342,
 mesa_model_j03_0100_profile_03,True,2140818909.251831,True,True,True,True,0.2413832288848866,
 mesa_model_j03_0150_profile_04,True,587671251.4577637,True,True,True,False,0.26175120273163194,Hydrostatic-equilibrium residual is elevated across the stellar interior
-mesa_model_j03_0238_profile_06,True,99805073.79001999,True,True,True,True,0.22666375284162718,
+mesa_model_j03_0200_profile_05,True,162001541.52745056,True,True,True,True,0.24440088522583606,
 mesa_model_j03_0250_profile_07,True,100324760.28578186,True,True,True,True,0.22453350888200316,
-mesa_model_j03_0293_profile_08,True,109917957.91283417,True,True,True,True,0.21297975210751682,
 mesa_model_j03_0300_profile_09,True,112658678.03424072,True,True,True,True,0.19984164664488416,
 mesa_model_j04_0001_profile_01,True,4878565975.682617,True,True,True,True,0.24391383624951848,
 mesa_model_j04_1900_profile_42,True,3342637192.2578125,True,True,True,False,0.28023356181294784,Hydrostatic-equilibrium residual is elevated across the stellar interior

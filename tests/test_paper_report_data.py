@@ -265,3 +265,49 @@ def test_chapter4_report_matches_evidence_package():
     assert "operational definition, not from a cited formula" in report
     for image in __import__("re").findall(r"\]\((figures/[^)]+)\)", report):
         assert (chapter4 / image).is_file(), image
+
+
+def _write_profile(path: Path, date: str, center_value: str) -> Path:
+    path.write_text(
+        "  1  2  3\n  model_number  date  star_age\n  238  \"" + date + "\"  6.7E+07\n"
+        "  zone  logRho\n  1  " + center_value + "\n  2  -1.0\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_profile_fingerprint_ignores_run_date_only(tmp_path):
+    from stellar_analyzer.core.data_loader import mesa_profile_fingerprint
+
+    first = _write_profile(tmp_path / "a.data", "20260707", "2.0")
+    same_model_other_run = _write_profile(tmp_path / "b.data", "20260804", "2.0")
+    different = _write_profile(tmp_path / "c.data", "20260707", "2.1")
+    assert mesa_profile_fingerprint(first) == mesa_profile_fingerprint(same_model_other_run)
+    assert mesa_profile_fingerprint(first) != mesa_profile_fingerprint(different)
+
+
+def test_duplicate_snapshots_are_reported_outside_the_reconciliation():
+    build = _load_build_script()
+    rows = _synthetic_screening_rows()
+    duplicates = [
+        {"track_id": "t3", "profile_number": 6, "model_number": 238, "age_gyr": 0.068,
+         "duplicate_of_track_id": "t2", "duplicate_of_profile_number": 11},
+        {"track_id": "t3", "profile_number": 82, "model_number": 13644, "age_gyr": 43.99,
+         "duplicate_of_track_id": "t2", "duplicate_of_profile_number": 305},
+    ]
+    summary = build.summarize_anomaly_screening(rows, duplicate_snapshots=duplicates)
+    dups = summary["duplicates_dropped_before_sampling"]
+    assert (dups["count"], dups["aged_14_gyr_or_less"], dups["older_than_14_gyr"]) == (2, 1, 1)
+    assert dups["per_track"] == {"t3": {"count": 2, "duplicate_of": ["t2"]}}
+    # Copies are dropped before sampling, so the screened reconciliation is unchanged.
+    rec = summary["reconciliation"]
+    assert (rec["n_total"], rec["n_main"], rec["n_late"], rec["n_stuck"]) == (5, 2, 2, 1)
+    section = build.render_section_4_3(rows, summary, "")
+    assert "2 snapshot(s) were dropped as copies" in section and "t3 2 (copies of t2)" in section
+
+
+def test_screened_sample_has_no_snapshot_twice():
+    # Two jobs of one star share models; each model may be screened only once.
+    screening = pd.read_csv(REPORT / "03_part3_global_comparison" / "anomaly_screening.csv")
+    keys = screening[["mass_msun", "age_gyr"]].round(12)
+    assert not keys.duplicated().any(), screening.loc[keys.duplicated(keep=False), "star_profile_id"].tolist()

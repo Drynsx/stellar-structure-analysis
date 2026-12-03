@@ -503,6 +503,10 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
       "younger than 14 Gyr).")
     w(f"* **Excluded:** of the {rec['n_total']} screened snapshots, {age_ex['count']} are older than 14 Gyr "
       f"(all in the 0.8 Msun jobs) and {pw_ex['count']} have a non-converged piecewise fit (Section 4.3.2).")
+    dups = a.get("duplicates_dropped_before_sampling") or {}
+    if dups.get("count"):
+        w(f"* **Duplicate snapshots:** {dups['count']} snapshots are the same MESA model saved by two jobs of one "
+          "star; only the first copy is sampled, so none is screened or counted twice (Section 4.3.2).")
     w("")
     w("**Scope statement for Chapter 1/4.** The analysed sample covers 0.8-5 Msun at solar metallicity from "
       "MESA-Web only. The originally planned 0.1-10 Msun range and the >50,000-model MIST/BaSTI grid were not "
@@ -733,6 +737,13 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w("Per-track age exclusions among the screened snapshots: "
       + "; ".join(f"{k} {v}" for k, v in age_ex["per_track"].items() if v) + ".")
     w("")
+    if dups.get("count"):
+        w(f"Before sampling, {dups['count']} snapshot(s) were dropped as copies of a snapshot of an earlier track "
+          f"({dups['aged_14_gyr_or_less']} aged 14 Gyr or less, {dups['older_than_14_gyr']} older): "
+          + "; ".join(f"{k} {v['count']} (copies of {', '.join(v['duplicate_of'])})"
+                      for k, v in dups["per_track"].items())
+          + f". {dups['reason']} The list is `source_data/duplicate_snapshots.csv`.")
+        w("")
     if pool.get("count") is not None:
         w(f"Across every snapshot of the analysed tracks, before the per-track subsample, {pool['count']} are older "
           "than 14 Gyr: " + "; ".join(f"{k} {v['older_than_14_gyr']} of {v['total_snapshots']}"
@@ -1036,6 +1047,7 @@ SOURCE_FILES = [
     (P3 / "anomaly_screening.csv", "Classification per snapshot"),
     (P3 / "anomaly_rate_summary.json", "Anomaly rate and exclusion counts"),
     (P3 / "excluded_snapshots.csv", "Excluded snapshots with reasons"),
+    (P3 / "duplicate_snapshots.csv", "Snapshots dropped as copies of an earlier track's snapshot"),
     (P3 / "section_4_3_anomaly_screening.md", "Full Section 4.3 text and table"),
     (P4 / "machine_learning" / "training_readiness.json", "PINN metrics, LOTO, attention comparison"),
     (P4 / "validation" / "external_validation.csv", "Model S / Kepler LEGACY comparison"),

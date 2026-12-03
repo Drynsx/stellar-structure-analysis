@@ -299,21 +299,6 @@
     },
     {
       "track_id": "MESA-Web_Job_08042672988",
-      "profile": 1,
-      "requested_resamples": 1000,
-      "sigma_n": 0.04839159275840094,
-      "mean_n": 1.9364738323139319,
-      "n_success": 1000,
-      "success_rate": 1.0,
-      "valid": true,
-      "seed": 43,
-      "confidence_interval_95": [
-        1.8506157447541467,
-        2.0447187285073976
-      ]
-    },
-    {
-      "track_id": "MESA-Web_Job_08042672988",
       "profile": 2,
       "requested_resamples": 1000,
       "sigma_n": 0.04858352584940451,
@@ -359,17 +344,17 @@
     },
     {
       "track_id": "MESA-Web_Job_08042672988",
-      "profile": 6,
+      "profile": 5,
       "requested_resamples": 1000,
-      "sigma_n": 0.030576512011804308,
-      "mean_n": 2.452933379917953,
+      "sigma_n": 0.055113587344726746,
+      "mean_n": 1.5957673265598016,
       "n_success": 1000,
       "success_rate": 1.0,
       "valid": true,
-      "seed": 48,
+      "seed": 47,
       "confidence_interval_95": [
-        2.3967703265247917,
-        2.5137992470682957
+        1.5302476445522548,
+        1.7250386216847031
       ]
     },
     {
@@ -385,21 +370,6 @@
       "confidence_interval_95": [
         2.3664067859873876,
         2.4898641826457366
-      ]
-    },
-    {
-      "track_id": "MESA-Web_Job_08042672988",
-      "profile": 8,
-      "requested_resamples": 1000,
-      "sigma_n": 0.06077209320988491,
-      "mean_n": 2.6811617691464704,
-      "n_success": 1000,
-      "success_rate": 1.0,
-      "valid": true,
-      "seed": 50,
-      "confidence_interval_95": [
-        2.5576391931205316,
-        2.788696410176552
       ]
     },
     {
