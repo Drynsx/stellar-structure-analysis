@@ -30,6 +30,20 @@ P4 = PKG / "04_part4_computational_implementation"
 OUT = ROOT / "chapter4_results"
 TABLES, FIGURES, SOURCE = OUT / "tables", OUT / "figures", OUT / "source_data"
 
+def _bound_everywhere(frame: pd.DataFrame) -> int:
+    """Snapshots whose n_global is at the n = 8 bound on all four radial grids."""
+
+    return int((frame["at_n_bound"] & frame["uniform_mass_at_bound"].astype(bool)
+                & frame["log_r_at_bound"].astype(bool) & frame["native_at_bound"].astype(bool)).sum())
+
+
+def _min_grid_n(frame: pd.DataFrame) -> float:
+    return float(frame[["n_global", "n_global_uniform_mass_500", "n_global_log_r_500", "n_global_native_grid"]].min().min())
+
+
+GRIDS = ["uniform_r", "uniform_mass", "log_r", "native"]
+GRID_NAMES = {"uniform_r": "uniform in r (analysis grid)", "uniform_mass": "uniform in mass",
+              "log_r": "uniform in log r", "native": "native MESA grid"}
 DRIVERS = ["delta_n_rad", "delta_n_mu", "delta_n_conv", "delta_n_nuc", "delta_n_deg"]
 DRIVER_NAMES = {"delta_n_rad": "Radiation pressure", "delta_n_mu": "Composition gradient",
                 "delta_n_conv": "Convection", "delta_n_nuc": "Nuclear concentration", "delta_n_deg": "Degeneracy"}
@@ -116,7 +130,12 @@ def load() -> dict:
                                                        "hydrostatic_max_relative_error", "regrid_hydrostatic_ok",
                                                        "regrid_hydrostatic_median_relative_error", "regrid_hydrostatic_max_relative_error"]], on="star_id")
         .merge(pd.read_csv(P1 / "grid_sensitivity.csv")[["star_id", "n_points_native", "n_global_native_grid",
-                                                         "delta_n_native_minus_uniform", "native_at_bound"]], on="star_id")
+                                                         "delta_n_native_minus_uniform", "native_at_bound",
+                                                         *[f"n_global_{g}_500" for g in ("log_r", "uniform_mass")],
+                                                         *[f"{g}_at_bound" for g in ("log_r", "uniform_mass")],
+                                                         *[f"delta_global_{g}" for g in GRIDS],
+                                                         *[f"anomalous_{g}" for g in GRIDS],
+                                                         "anomaly_grid_count", "anomaly_verdict_robust"]], on="star_id")
         .merge(pd.read_csv(P2 / "deviation_summary.csv"), on="star_id")
         .merge(pd.read_csv(P3 / "global_residuals.csv")[["star_id", "n_base", "delta_n_observed", "delta_n_theory", "delta_global"]], on="star_id")
         .merge(pd.read_csv(P3 / "anomaly_screening.csv")[["star_profile_id", "classification", "included_in_anomaly_rate"]]
@@ -229,6 +248,24 @@ def build_tables(d: dict) -> dict[str, pd.DataFrame]:
         native_at_bound=("native_at_bound", "sum"),
         regrid_hydrostatic_max_error_median=("regrid_hydrostatic_max_relative_error", "median"),
     ).reindex([s for s in STAGES if s in set(f["evolution_stage"])]).reset_index()
+
+    eligible = f[f["included_in_anomaly_rate"].astype(bool)]
+    t["t4_04c_n_global_by_grid_and_stage"] = eligible.assign(n_global_uniform_r_500=eligible["n_global"]).groupby(
+        "evolution_stage")[["n_global_uniform_r_500", "n_global_uniform_mass_500", "n_global_log_r_500",
+                            "n_global_native_grid"]].median().reindex(
+        [s for s in STAGES if s in set(eligible["evolution_stage"])]).reset_index()
+    t["t4_10b_anomaly_count_by_grid"] = pd.DataFrame([{
+        "Grid for n_global": GRID_NAMES[g],
+        "Anomalous snapshots": int(eligible[f"anomalous_{g}"].sum()),
+        "Also anomalous on the analysis grid": int((eligible[f"anomalous_{g}"] & eligible["anomalous_uniform_r"]).sum()),
+        "n_global at the n = 8 bound": int((eligible["n_global"] if g == "uniform_r" else eligible[
+            "n_global_native_grid" if g == "native" else f"n_global_{g}_500"]).ge(N_UPPER_BOUND - 0.01).sum()),
+    } for g in GRIDS])
+    flagged = eligible[eligible["anomaly_grid_count"] > 0].sort_values(["initial_mass_msun", "age_gyr"])
+    t["t4_10c_anomaly_verdict_by_grid"] = flagged[[
+        "star_id", "initial_mass_msun", "age_gyr", "evolution_stage", "n_global", "n_global_uniform_mass_500",
+        "n_global_log_r_500", "n_global_native_grid", *[f"delta_global_{g}" for g in GRIDS],
+        "anomaly_grid_count", "anomaly_verdict_robust"]].rename(columns={"n_global": "n_global_uniform_r_500"})
 
     contrib = d["contrib"].merge(f[["star_id", "initial_mass_msun", "evolution_stage"]], on="star_id")
     by_star = contrib.pivot_table(index="initial_mass_msun", columns="driver", values="absolute_contribution_percent",
@@ -638,7 +675,8 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
       + f"; {int(f['native_at_bound'].sum())} native-grid fits sit at the n = 8 bound. The fit weights every grid point "
       "equally, so n_global depends on how the radius is sampled; the uniform-grid values are the ones reported "
       "throughout this chapter, and only their stage-to-stage trends (not their absolute values for evolved stars) "
-      "should be treated as robust.")
+      "should be treated as robust. Grids uniform in enclosed mass and in log r (Table 4.4c) do not converge on one "
+      "value either; their effect on the anomaly screen is in Section 4.3.")
     w("")
     w("Table 4.4 - Piecewise indices and internal consistency per star "
       "(`tables/t4_04_piecewise_and_internal_consistency_by_star.csv`)")
@@ -651,6 +689,12 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w(_md_table(t["t4_04b_grid_sensitivity_by_stage"], {
         "n_global_uniform_median": ".2f", "n_global_native_median": ".2f", "delta_n_median": "+.2f",
         "delta_n_min": "+.2f", "delta_n_max": "+.2f", "regrid_hydrostatic_max_error_median": ".2f"}))
+    w("")
+    w("Table 4.4c - Median n_global per stage on each radial grid, eligible snapshots "
+      "(`tables/t4_04c_n_global_by_grid_and_stage.csv`)")
+    w("")
+    w(_md_table(t["t4_04c_n_global_by_grid_and_stage"], {c: ".2f" for c in t["t4_04c_n_global_by_grid_and_stage"].columns
+                                                         if c.startswith("n_global")}))
     w("")
     if "pkg:internal_external_validation" in figs:
         w(f"![Internal consistency]({figs['pkg:internal_external_validation']})")
@@ -764,6 +808,23 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
       f"(mean delta_n_theory {_f(anomalies['delta_n_theory'].mean(), 2)} vs observed {_f(anomalies['delta_n_observed'].mean(), 2)}), "
       f"driven by the radiation-pressure term (mean delta_n_rad {_f(anomalies['delta_n_rad'].mean(), 2)} in anomalies). "
       f"{int(anomalies['at_n_bound'].sum())} of the {len(anomalies)} anomalies also have n_global at the fitter bound.")
+    robust = anomalies[anomalies["anomaly_verdict_robust"].astype(bool)]
+    fragile = anomalies[~anomalies["anomaly_verdict_robust"].astype(bool)]
+    elig = f[f["included_in_anomaly_rate"].astype(bool)]
+    new_elsewhere = elig[(elig["classification"] != "Anomaly") & (elig["anomaly_grid_count"] > 0)]
+    w(f"* **Robustness to the radial grid** (Tables 4.10b and 4.10c). n_global was refitted on 500-point grids uniform "
+      "in enclosed mass and in log r and on the native MESA grid, and delta_global recomputed with the driver terms "
+      "unchanged (delta_global shifts by exactly the change in n_global). "
+      + "; ".join(f"{GRID_NAMES[g]}: {int(elig[f'anomalous_{g}'].sum())} anomalous" for g in GRIDS) + ". "
+      f"**{len(robust)} of the {len(anomalies)} anomalies are anomalous on every grid**; "
+      f"{_bound_everywhere(robust)} of them have n_global at the n = 8 bound on every grid (lowest n_global of the "
+      f"{len(robust)} on any grid: {_f(_min_grid_n(robust), 2)}), so their |delta_global| is set partly by the cap and "
+      f"is a lower limit on how far the driver model misses, not a measured value. The other {len(fragile)} depend on "
+      "the grid: the log-r and native grids, which sample the core densely, raise n_global (towards or onto the "
+      "bound) and bring delta_global back inside the threshold; the uniform-mass grid barely changes n_global. "
+      + (f"{len(new_elsewhere)} snapshot(s) normal on the analysis grid become anomalous on another grid."
+         if len(new_elsewhere) else "No snapshot that is normal on the analysis grid becomes anomalous on another grid.")
+      + " The anomaly rate is therefore reported with this range, not as a single number.")
     w("")
     w("**Interpretation.** In this sample the screen flags giants whose structure lies outside the validity of the "
       "five-driver corrections (and partly outside the fitter's n range), not stars with unexplained missing physics. "
@@ -785,6 +846,17 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w("Table 4.10 - Anomalous snapshots (`tables/t4_10_anomalous_snapshots.csv`)")
     w("")
     w(_md_table(t["t4_10_anomalous_snapshots"], {"initial_mass_msun": "g", "age_gyr": ".3f"}))
+    w("")
+    w("Table 4.10b - Anomaly count when n_global is fitted on each radial grid "
+      "(`tables/t4_10b_anomaly_count_by_grid.csv`)")
+    w("")
+    w(_md_table(t["t4_10b_anomaly_count_by_grid"]))
+    w("")
+    w("Table 4.10c - delta_global per grid for every snapshot flagged on at least one grid "
+      "(`tables/t4_10c_anomaly_verdict_by_grid.csv`)")
+    w("")
+    w(_md_table(t["t4_10c_anomaly_verdict_by_grid"], {"initial_mass_msun": "g", "age_gyr": ".3f",
+              **{c: ".2f" for c in t["t4_10c_anomaly_verdict_by_grid"].columns if c.startswith(("n_global", "delta_global"))}}))
     w("")
     w("### 4.3.2 Excluded snapshots")
     w("")
@@ -1064,6 +1136,8 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w("")
 
     # ---- 4.7 limitations
+    anom_all = f[f["classification"] == "Anomaly"]
+    robust_all = anom_all[anom_all["anomaly_verdict_robust"].astype(bool)]
     w("## 4.7 Limitations and open items (state these in the thesis)")
     w("")
     w(f"1. **Sample scope.** {n_stars} MESA-Web stars, 0.8-5 Msun, Z = 0.02 only; not 0.1-10 Msun and not the "
@@ -1073,10 +1147,13 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
       f"F-test (Section 4.1.3) favours the three-zone fit for {f_sig} of {len(f)} snapshots.")
     w(f"4. **Radial grid.** The MESA inputs are in hydrostatic balance ({hydro_pass}/{len(f)}), but the "
       f"{_grid_points(f)}-point uniform grid under-resolves the cores of evolved stars, and n_global changes with "
-      "the sampling (Table 4.4b). A grid uniform in mass or in log r would fix the resolution, at the cost of "
-      "regenerating every result and the PINN dataset.")
-    w("5. **Anomalies** are all evolved giants where the driver model over-predicts the deviation; no candidate with "
-      "unexplained physics was found in this sample.")
+      "the sampling (Tables 4.4b, 4.4c). No grid is preferred: for evolved stars a single Lane-Emden index does not "
+      "describe both core and envelope, so a grid uniform in mass or log r would give different, not better, values. "
+      "The uniform-r grid is kept and the dependence is reported as a robustness check rather than corrected.")
+    w(f"5. **Anomalies** are all evolved giants where the driver model over-predicts the deviation; no candidate with "
+      f"unexplained physics was found in this sample. {len(robust_all)} of {len(anom_all)} are anomalous on every "
+      f"radial grid, with n_global at or near the n = 8 bound on every grid (lowest {_f(_min_grid_n(robust_all), 2)}); "
+      "the rest depend on the grid (Table 4.10b).")
     if loto:
         small = [f"{k} Msun: {v['snapshots']}" for k, v in loto["per_star"].items()
                  if any(r.startswith("small set") for r in v["reasons"])]
@@ -1114,7 +1191,7 @@ SOURCE_FILES = [
     (P1 / "bootstrap_protocol.json", "Bootstrap sigma_n per snapshot (1000 resamples)"),
     (P1 / "global_parameters.csv", "Mass, radius, Teff, L, age, stage per snapshot"),
     (P1 / "quality_checks.csv", "Preprocessing / hydrostatic checks (native grid and 500-point regrid)"),
-    (P1 / "grid_sensitivity.csv", "n_global on the uniform analysis grid vs the native MESA grid"),
+    (P1 / "grid_sensitivity.csv", "n_global and anomaly verdict on the uniform-r, uniform-mass, log-r and native grids"),
     (P1 / "source_manifest.csv", "Provenance and SHA-256 of every raw profile"),
     (P2 / "deviation_summary.csv", "Mass-weighted delta_n_i per snapshot"),
     (P2 / "driver_error_propagation.csv", "Driver uncertainties (1% input error)"),

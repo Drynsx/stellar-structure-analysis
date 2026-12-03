@@ -506,3 +506,23 @@ Not done:
   linearly with input error, per-zone < correlated for a flat profile, correlated mu error cancels). 109 passed,
   5 skipped (PostgreSQL only).
 - Not done (deferred by the author): item 3, mass- or log-r-uniform radial grid.
+
+### Radial-grid robustness check instead of a grid switch (2026-12-03, item 3)
+- Question: switch the 500-point analysis grid from uniform in r to uniform in mass or log r?
+- Test (all 73 snapshots, n_global refitted on each grid built from the native profile): median n_global per stage
+  does not converge. Main sequence: 2.72 (uniform r), 2.97 (uniform mass), 2.98 (log r), 1.23 (native). Post-core-He:
+  3.03, 3.11, 8.00, 8.00. For evolved stars one Lane-Emden index cannot describe both core and envelope, so a new
+  grid would give different, not better, values, and would cost a full bootstrap rerun, PINN retraining and a
+  Chapter 4 rewrite.
+- Decision (author): keep the uniform-r grid, report grid dependence as a robustness check.
+- Change: `scripts/build_paper_report_data.py::_alternative_grid_fits` refits on 500-point log-r and uniform-mass
+  grids. `grid_sensitivity.csv` gains n_global and at-bound flags per grid, delta_global per grid (delta_global
+  shifts by exactly the change in n_global; drivers kept from the analysis grid), anomaly verdict per grid,
+  `anomaly_grid_count` and `anomaly_verdict_robust`.
+- Result: anomalies 13 (uniform r), 12 (uniform mass), 5 (log r), 5 (native). 5 of the 13 are anomalous on every
+  grid, 4 of those at n = 8 on every grid (lowest n on any grid 7.04), so their |delta_global| is partly set by
+  the cap. 8 are grid-dependent. No snapshot normal on the analysis grid becomes anomalous on another grid.
+- Chapter 4: new Tables 4.4c (n_global per grid and stage), 4.10b (anomaly count per grid) and 4.10c (per-snapshot
+  delta_global per grid); robustness bullet in Section 4.3; limitations 4 and 5 rewritten.
+- Tests: exact n = 1 polytrope recovered on both new grids; grid columns internally consistent. 111 passed,
+  5 skipped (PostgreSQL only).

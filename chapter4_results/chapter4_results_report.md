@@ -1,6 +1,6 @@
 # Chapter 4 - Results
 
-*Generated 2026-12-03 by `scripts/build_chapter4_results.py` from commit `70612f1`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
+*Generated 2026-12-03 by `scripts/build_chapter4_results.py` from commit `feae66e`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
 
 ## 4.0 Data actually analysed
 
@@ -87,7 +87,7 @@ Figure 4.3b - Local index n(r) with propagated uncertainty (evidence package).
 * **Piecewise vs single polytrope (like-for-like).** The reported global n comes from a Lane-Emden fit to rho(r), while the piecewise fit works on ln P versus ln rho, so their chi^2 values are not comparable. The test is therefore run on the piecewise fit's own residuals and error model: a single polytrope P = K rho^gamma (2 free parameters) against the continuous three-zone fit (6 parameters, 2 continuity constraints, so 4 free). The models are nested, so an F-test applies. The three-zone fit is significantly better (p < 0.05) for 71 of 73 snapshots; median F = 133.8, median reduced chi^2 0.23 (single) vs 0.14 (piecewise). By stage: pre-main-sequence 17/17, main-sequence 7/7, post-main-sequence 14/15, core-helium-burning 4/4, post-core-helium-burning 29/30.
 * **Hydrostatic equilibrium.** The check integrates dP/dr = -G m rho / r^2 inward from the surface on each model's own (native) MESA grid and compares the result with the tabulated pressure (pass: median |P_int - P|/P <= 5% and 95th percentile <= 25%, r/R <= 0.98). All MESA inputs are in balance: 73 of 73 pass, median residual 0.68% (max over all points and snapshots 8.6%, from mixing MESA's cell-centre and cell-face quantities). An earlier version of this check used pointwise finite differences on the regridded profile and failed most evolved snapshots; those failures came from the regridding (below), not from the models.
 * **Regridding fidelity.** The same test on the 500-point uniform radial grid used for every fit passes the bulk criterion for 73 of 73 snapshots, but the worst-point error grows with evolution (median per stage: pre-main-sequence 3%, main-sequence 5%, post-main-sequence 113%, core-helium-burning 95%, post-core-helium-burning 102%). A uniform grid in r has its first step at R/(N-1); in evolved stars the dense core is smaller than that, so the core is represented by one or two points.
-* **Grid sensitivity of n_global.** Refitting the same Lane-Emden model to the native MESA grid instead of the uniform grid changes n_global (Table 4.4b): median change pre-main-sequence +0.35, main-sequence -1.63, post-main-sequence +5.27, core-helium-burning +3.76, post-core-helium-burning +4.97; 41 native-grid fits sit at the n = 8 bound. The fit weights every grid point equally, so n_global depends on how the radius is sampled; the uniform-grid values are the ones reported throughout this chapter, and only their stage-to-stage trends (not their absolute values for evolved stars) should be treated as robust.
+* **Grid sensitivity of n_global.** Refitting the same Lane-Emden model to the native MESA grid instead of the uniform grid changes n_global (Table 4.4b): median change pre-main-sequence +0.35, main-sequence -1.63, post-main-sequence +5.27, core-helium-burning +3.76, post-core-helium-burning +4.97; 41 native-grid fits sit at the n = 8 bound. The fit weights every grid point equally, so n_global depends on how the radius is sampled; the uniform-grid values are the ones reported throughout this chapter, and only their stage-to-stage trends (not their absolute values for evolved stars) should be treated as robust. Grids uniform in enclosed mass and in log r (Table 4.4c) do not converge on one value either; their effect on the anomaly screen is in Section 4.3.
 
 Table 4.4 - Piecewise indices and internal consistency per star (`tables/t4_04_piecewise_and_internal_consistency_by_star.csv`)
 
@@ -112,6 +112,16 @@ Table 4.4b - n_global on the uniform analysis grid vs the native MESA grid, by s
 | post-main-sequence | 15 | 2.34 | 8.00 | +5.27 | +0.13 | +5.70 | 9 | 1.13 |
 | core-helium-burning | 4 | 2.13 | 6.11 | +3.76 | +0.94 | +5.88 | 2 | 0.95 |
 | post-core-helium-burning | 30 | 3.03 | 8.00 | +4.97 | -0.00 | +5.82 | 30 | 1.02 |
+
+Table 4.4c - Median n_global per stage on each radial grid, eligible snapshots (`tables/t4_04c_n_global_by_grid_and_stage.csv`)
+
+| evolution_stage | n_global_uniform_r_500 | n_global_uniform_mass_500 | n_global_log_r_500 | n_global_native_grid |
+| :--- | ---: | ---: | ---: | ---: |
+| pre-main-sequence | 1.90 | 1.88 | 1.80 | 2.24 |
+| main-sequence | 2.72 | 2.97 | 2.98 | 1.23 |
+| post-main-sequence | 2.34 | 2.32 | 3.52 | 8.00 |
+| core-helium-burning | 2.13 | 2.16 | 6.02 | 6.11 |
+| post-core-helium-burning | 3.03 | 3.11 | 8.00 | 8.00 |
 
 ![Internal consistency](figures/pkg_01_internal_external_validation.png)
 
@@ -189,6 +199,7 @@ The master residual delta_global = (n_observed - n_base) - sum <delta_n_i> was e
 * **Sensitivity check:** with both excluded groups included, 14 of 89 screened snapshots are anomalous (15.7%).
 * All 13 anomalies are **post-core-helium-burning** snapshots of the 1.5, 2, 3, 4, 5 Msun tracks; no pre-main-sequence, main-sequence or core-helium-burning snapshot is anomalous (max |delta_global| among the 24 pre-MS/MS snapshots: 1.28).
 * Every anomaly has **delta_global < 0**: the five-driver model *over*-predicts the deviation (mean delta_n_theory 12.56 vs observed 3.06), driven by the radiation-pressure term (mean delta_n_rad 10.84 in anomalies). 4 of the 13 anomalies also have n_global at the fitter bound.
+* **Robustness to the radial grid** (Tables 4.10b and 4.10c). n_global was refitted on 500-point grids uniform in enclosed mass and in log r and on the native MESA grid, and delta_global recomputed with the driver terms unchanged (delta_global shifts by exactly the change in n_global). uniform in r (analysis grid): 13 anomalous; uniform in mass: 12 anomalous; uniform in log r: 5 anomalous; native MESA grid: 5 anomalous. **5 of the 13 anomalies are anomalous on every grid**; 4 of them have n_global at the n = 8 bound on every grid (lowest n_global of the 5 on any grid: 7.04), so their |delta_global| is set partly by the cap and is a lower limit on how far the driver model misses, not a measured value. The other 8 depend on the grid: the log-r and native grids, which sample the core densely, raise n_global (towards or onto the bound) and bring delta_global back inside the threshold; the uniform-mass grid barely changes n_global. No snapshot that is normal on the analysis grid becomes anomalous on another grid. The anomaly rate is therefore reported with this range, not as a single number.
 
 **Interpretation.** In this sample the screen flags giants whose structure lies outside the validity of the five-driver corrections (and partly outside the fitter's n range), not stars with unexplained missing physics. These are the expected failure modes of the method and should be reported as such; the screen correctly returns *normal* for every main-sequence and pre-main-sequence model.
 
@@ -237,6 +248,33 @@ Table 4.10 - Anomalous snapshots (`tables/t4_10_anomalous_snapshots.csv`)
 | mesa_model_j02_5800_profile_123 | 5 | 0.106 | post-core-helium-burning | 8.000 | True | 5.000 | 20.391 | -15.391 | 18.766 |
 | mesa_model_j02_7050_profile_148 | 5 | 0.106 | post-core-helium-burning | 8.000 | True | 5.000 | 20.385 | -15.385 | 18.760 |
 | mesa_model_j02_8250_profile_172 | 5 | 0.106 | post-core-helium-burning | 8.000 | True | 5.000 | 20.358 | -15.358 | 18.732 |
+
+Table 4.10b - Anomaly count when n_global is fitted on each radial grid (`tables/t4_10b_anomaly_count_by_grid.csv`)
+
+| Grid for n_global | Anomalous snapshots | Also anomalous on the analysis grid | n_global at the n = 8 bound |
+| :--- | ---: | ---: | ---: |
+| uniform in r (analysis grid) | 13 | 13 | 5 |
+| uniform in mass | 12 | 12 | 6 |
+| uniform in log r | 5 | 5 | 18 |
+| native MESA grid | 5 | 5 | 41 |
+
+Table 4.10c - delta_global per grid for every snapshot flagged on at least one grid (`tables/t4_10c_anomaly_verdict_by_grid.csv`)
+
+| star_id | initial_mass_msun | age_gyr | evolution_stage | n_global_uniform_r_500 | n_global_uniform_mass_500 | n_global_log_r_500 | n_global_native_grid | delta_global_uniform_r | delta_global_uniform_mass | delta_global_log_r | delta_global_native | anomaly_grid_count | anomaly_verdict_robust |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| mesa_model_j05_14300_profile_292 | 1.5 | 2.985 | post-core-helium-burning | 3.62 | 3.97 | 8.00 | 8.00 | -6.23 | -5.88 | -1.85 | -1.85 | 2 | False |
+| mesa_model_j07_10950_profile_225 | 2 | 1.216 | post-core-helium-burning | 3.04 | 3.19 | 6.80 | 8.00 | -5.12 | -4.97 | -1.36 | -0.16 | 1 | False |
+| mesa_model_j08_9350_profile_194 | 3 | 0.451 | post-core-helium-burning | 2.58 | 2.61 | 4.16 | 8.00 | -5.10 | -5.07 | -3.52 | 0.32 | 2 | False |
+| mesa_model_j09_4600_profile_99 | 4 | 0.193 | post-core-helium-burning | 2.89 | 2.92 | 8.00 | 8.00 | -5.26 | -5.24 | -0.16 | -0.16 | 2 | False |
+| mesa_model_j09_5850_profile_124 | 4 | 0.193 | post-core-helium-burning | 3.43 | 3.24 | 8.00 | 8.00 | -5.66 | -5.85 | -1.09 | -1.09 | 2 | False |
+| mesa_model_j09_7050_profile_148 | 4 | 0.193 | post-core-helium-burning | 4.04 | 3.64 | 8.00 | 8.00 | -6.70 | -7.11 | -2.74 | -2.74 | 2 | False |
+| mesa_model_j09_8300_profile_173 | 4 | 0.193 | post-core-helium-burning | 7.04 | 8.00 | 8.00 | 8.00 | -15.48 | -14.52 | -14.52 | -14.52 | 4 | True |
+| mesa_model_j02_2150_profile_50 | 5 | 0.106 | post-core-helium-burning | 3.30 | 3.23 | 8.00 | 8.00 | -5.50 | -5.56 | -0.80 | -0.80 | 2 | False |
+| mesa_model_j02_3350_profile_74 | 5 | 0.106 | post-core-helium-burning | 4.88 | 4.34 | 8.00 | 8.00 | -6.94 | -7.48 | -3.82 | -3.82 | 2 | False |
+| mesa_model_j02_4600_profile_99 | 5 | 0.106 | post-core-helium-burning | 8.00 | 8.00 | 8.00 | 8.00 | -15.38 | -15.38 | -15.38 | -15.38 | 4 | True |
+| mesa_model_j02_5800_profile_123 | 5 | 0.106 | post-core-helium-burning | 8.00 | 8.00 | 8.00 | 8.00 | -15.39 | -15.39 | -15.39 | -15.39 | 4 | True |
+| mesa_model_j02_7050_profile_148 | 5 | 0.106 | post-core-helium-burning | 8.00 | 8.00 | 8.00 | 8.00 | -15.38 | -15.38 | -15.38 | -15.38 | 4 | True |
+| mesa_model_j02_8250_profile_172 | 5 | 0.106 | post-core-helium-burning | 8.00 | 8.00 | 8.00 | 8.00 | -15.36 | -15.36 | -15.36 | -15.36 | 4 | True |
 
 ### 4.3.2 Excluded snapshots
 
@@ -390,8 +428,8 @@ For Kepler rows, delta_n is the fractional mass offset and central_value_error t
 1. **Sample scope.** 9 MESA-Web stars, 0.8-5 Msun, Z = 0.02 only; not 0.1-10 Msun and not the >50,000-model MIST/BaSTI grid described in Chapter 1. The scope statement must be narrowed to match.
 2. **Fitter bound.** 5 evolved snapshots hit n_global = 8 (unconstrained).
 3. **Piecewise vs global chi^2.** The reported chi^2 values are on different quantities; the like-for-like F-test (Section 4.1.3) favours the three-zone fit for 71 of 73 snapshots.
-4. **Radial grid.** The MESA inputs are in hydrostatic balance (73/73), but the 500-point uniform grid under-resolves the cores of evolved stars, and n_global changes with the sampling (Table 4.4b). A grid uniform in mass or in log r would fix the resolution, at the cost of regenerating every result and the PINN dataset.
-5. **Anomalies** are all evolved giants where the driver model over-predicts the deviation; no candidate with unexplained physics was found in this sample.
+4. **Radial grid.** The MESA inputs are in hydrostatic balance (73/73), but the 500-point uniform grid under-resolves the cores of evolved stars, and n_global changes with the sampling (Tables 4.4b, 4.4c). No grid is preferred: for evolved stars a single Lane-Emden index does not describe both core and envelope, so a grid uniform in mass or log r would give different, not better, values. The uniform-r grid is kept and the dependence is reported as a robustness check rather than corrected.
+5. **Anomalies** are all evolved giants where the driver model over-predicts the deviation; no candidate with unexplained physics was found in this sample. 5 of 13 are anomalous on every radial grid, with n_global at or near the n = 8 bound on every grid (lowest 7.04); the rest depend on the grid (Table 4.10b).
 6. **PINN generalisation** to an unseen star is worse than the random-split test loss suggests for 5 of 9 stars (Section 4.4.2); under-sampled stars (0.8 Msun: 9; 1 Msun: 8 snapshots) give noisy estimates; these stars also have a training loss above the median star when their snapshots are in training.
 7. **PSI** is an operational definition, not a formula from the literature.
 8. **Model S comparison** covers one solar-age snapshot; delta_n = -0.013 on matched grids, but the absolute n_global of both depends on the radial grid (Section 4.1.3).

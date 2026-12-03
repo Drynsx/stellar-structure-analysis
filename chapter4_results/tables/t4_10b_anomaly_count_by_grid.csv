@@ -1,0 +1,5 @@
+Grid for n_global,Anomalous snapshots,Also anomalous on the analysis grid,n_global at the n = 8 bound
+uniform in r (analysis grid),13,13,5
+uniform in mass,12,12,6
+uniform in log r,5,5,18
+native MESA grid,5,5,41

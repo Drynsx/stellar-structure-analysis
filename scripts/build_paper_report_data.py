@@ -798,6 +798,25 @@ def _native_profile(model) -> dict[str, np.ndarray]:
     return _sort_and_deduplicate(convert_to_cgs(arrays, metadata))
 
 
+def _alternative_grid_fits(native: dict[str, np.ndarray], teff: float, points: int = 500) -> dict:
+    """Refit n_global on 500-point grids uniform in log r and in enclosed mass.
+
+    Both grids are built on the model's native profile (density interpolated
+    linearly in r), so they differ from the analysis grid only in where the
+    points are placed: log r and mass both put more points in the core.
+    """
+
+    radius = np.asarray(native["radius"], dtype=float)
+    rho = np.asarray(native["rho"], dtype=float)
+    mass = np.asarray(native["mass_enclosed"], dtype=float)
+    r_max = float(radius.max())
+    grids = {
+        "log_r": np.geomspace(max(float(radius.min()), 1e-4 * r_max), r_max, points),
+        "uniform_mass": np.interp(np.linspace(float(mass.min()), float(mass.max()), points), mass, radius),
+    }
+    return {name: fit_global_polytrope(grid, np.interp(grid, radius, rho), teff) for name, grid in grids.items()}
+
+
 def _bootstrap_profile(task: tuple[str, int, int, int]) -> dict:
     job_text, profile_number, resamples, seed = task
     result = analyze_profile(load_mesa_web_job(Path(job_text), profile_number))
@@ -1107,16 +1126,36 @@ Important interpretation notes:
         global_fit_rows.append({"star_id": star_id, **result["global_fit"]})
         native = _native_profile(model)
         native_fit = fit_global_polytrope(native["radius"], native["rho"], float(result["input"]["teff"]))
-        grid_sensitivity_rows.append({
+        alternative_fits = _alternative_grid_fits(native, float(result["input"]["teff"]))
+        n_uniform = float(result["global_fit"]["n_global"])
+        delta_global_uniform = float(result["residual"]["delta_global"])
+        grid_row = {
             "star_id": star_id,
             "evolution_stage": stage,
             "n_points_native": int(native["radius"].size),
-            "n_global_uniform_500": float(result["global_fit"]["n_global"]),
+            "n_global_uniform_500": n_uniform,
             "n_global_native_grid": float(native_fit.n_global),
-            "delta_n_native_minus_uniform": float(native_fit.n_global - result["global_fit"]["n_global"]),
+            "delta_n_native_minus_uniform": float(native_fit.n_global - n_uniform),
             "uniform_at_bound": bool(result["global_fit"]["at_bound"]),
             "native_at_bound": bool(native_fit.at_bound),
-        })
+        }
+        # Anomaly verdict per grid: delta_global = (n_obs - n_base) - sum(<delta_n_i>),
+        # so swapping the grid used for n_obs shifts delta_global by the change in
+        # n_global. The driver terms are kept from the analysis grid.
+        verdicts = {"uniform_r": abs(delta_global_uniform) > ANOMALY_THRESHOLD}
+        for grid_name, fit in (*alternative_fits.items(), ("native", native_fit)):
+            if grid_name != "native":
+                grid_row[f"n_global_{grid_name}_500"] = float(fit.n_global)
+                grid_row[f"{grid_name}_at_bound"] = bool(fit.at_bound)
+            shifted = delta_global_uniform + float(fit.n_global) - n_uniform
+            grid_row[f"delta_global_{grid_name}"] = shifted
+            verdicts[grid_name] = abs(shifted) > ANOMALY_THRESHOLD
+        grid_row["delta_global_uniform_r"] = delta_global_uniform
+        for grid_name, anomalous in verdicts.items():
+            grid_row[f"anomalous_{grid_name}"] = bool(anomalous)
+        grid_row["anomaly_grid_count"] = int(sum(verdicts.values()))
+        grid_row["anomaly_verdict_robust"] = len(set(verdicts.values())) == 1
+        grid_sensitivity_rows.append(grid_row)
         piecewise_rows.append({"star_id": star_id, **result["piecewise_fit"]})
         local_rows.extend(
             {

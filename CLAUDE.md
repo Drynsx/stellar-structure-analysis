@@ -91,7 +91,10 @@ with actual argparse options when adding/changing flags.
   grid. The hydrostatic check (integral form) judges the input on its native
   grid; `regrid_hydrostatic_*` reports separately how well the 500-point
   uniform grid preserves balance (it under-resolves evolved-star cores, and
-  n_global is grid-sensitive: see `grid_sensitivity.csv`).
+  n_global is grid-sensitive: see `grid_sensitivity.csv`, which also refits
+  on uniform-mass, log-r and native grids and records the anomaly verdict on
+  each. The uniform-r grid is kept on purpose: no grid gives "the" n_global for
+  evolved stars, so grid dependence is reported, not corrected).
 - `global_fit.py` / `local_fit.py` / `piecewise_fit.py` — the three polytropic
   fitting strategies (single global n, pointwise local n with diagnostics,
   equality-constrained piecewise n).

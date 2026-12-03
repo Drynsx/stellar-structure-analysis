@@ -311,3 +311,30 @@ def test_screened_sample_has_no_snapshot_twice():
     screening = pd.read_csv(REPORT / "03_part3_global_comparison" / "anomaly_screening.csv")
     keys = screening[["mass_msun", "age_gyr"]].round(12)
     assert not keys.duplicated().any(), screening.loc[keys.duplicated(keep=False), "star_profile_id"].tolist()
+
+
+def test_alternative_grids_reproduce_an_exact_polytrope():
+    # An n = 1 polytrope, rho = rho_c sin(xi) / xi: every grid must recover n = 1,
+    # so grid dependence in real stars is structural, not a fitting artefact.
+    module = _load_build_script()
+    xi = np.linspace(1e-3, np.pi * 0.999, 3000)
+    radius = xi / np.pi * 7e10
+    rho = 150.0 * np.sin(xi) / xi
+    mass = np.concatenate([[0.0], np.cumsum(4 * np.pi * radius[1:] ** 2 * rho[1:] * np.diff(radius))])
+    fits = module._alternative_grid_fits({"radius": radius, "rho": rho, "mass_enclosed": mass}, 5800.0)
+    assert set(fits) == {"log_r", "uniform_mass"}
+    for fit in fits.values():
+        assert abs(fit.n_global - 1.0) < 0.05
+
+
+def test_grid_robustness_columns_are_consistent():
+    grid = pd.read_csv(REPORT / "01_part1_polytropic_indices" / "grid_sensitivity.csv")
+    grids = ["uniform_r", "uniform_mass", "log_r", "native"]
+    for name in grids:
+        n_col = {"uniform_r": "n_global_uniform_500", "native": "n_global_native_grid"}.get(name, f"n_global_{name}_500")
+        shift = grid[f"delta_global_{name}"] - grid["delta_global_uniform_r"]
+        assert np.allclose(shift, grid[n_col] - grid["n_global_uniform_500"])
+        assert (grid[f"anomalous_{name}"] == (grid[f"delta_global_{name}"].abs() > 5.0)).all()
+    counts = grid[[f"anomalous_{g}" for g in grids]].sum(axis=1)
+    assert (counts == grid["anomaly_grid_count"]).all()
+    assert (grid["anomaly_verdict_robust"] == counts.isin([0, len(grids)])).all()
