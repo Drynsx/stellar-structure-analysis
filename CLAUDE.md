@@ -88,7 +88,10 @@ with actual argparse options when adding/changing flags.
 - `data_loader.py` — reads MESA-Web job folders and MIST/MESA/BaSTI profile
   files into a `StellarModel`.
 - `preprocess.py` — regrids/normalizes a loaded profile onto a common radius
-  grid and checks hydrostatic-equilibrium consistency.
+  grid. The hydrostatic check (integral form) judges the input on its native
+  grid; `regrid_hydrostatic_*` reports separately how well the 500-point
+  uniform grid preserves balance (it under-resolves evolved-star cores, and
+  n_global is grid-sensitive: see `grid_sensitivity.csv`).
 - `global_fit.py` / `local_fit.py` / `piecewise_fit.py` — the three polytropic
   fitting strategies (single global n, pointwise local n with diagnostics,
   equality-constrained piecewise n).

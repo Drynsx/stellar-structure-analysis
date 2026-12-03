@@ -108,10 +108,15 @@ def load() -> dict:
         src[["star_id", "track_id", "profile_number", "initial_mass_msun", "mass_msun", "age_years", "evolution_stage"]]
         .merge(pd.read_csv(P1 / "global_parameters.csv")[["star_id", "radius_rsun", "teff_k", "luminosity_lsun", "n_points_processed"]], on="star_id")
         .merge(pd.read_csv(P1 / "global_fits.csv")[["star_id", "n_global", "reduced_chi2"]], on="star_id")
-        .merge(pd.read_csv(P1 / "piecewise_fits.csv")[["star_id", "n_core", "n_rad", "n_conv", "chi2_piecewise", "success"]]
+        .merge(pd.read_csv(P1 / "piecewise_fits.csv")[["star_id", "n_core", "n_rad", "n_conv", "chi2_piecewise", "success",
+                                                       "chi2_single_polytrope", "n_single_polytrope", "f_statistic", "f_test_p_value"]]
                .rename(columns={"success": "piecewise_success"}), on="star_id")
         .merge(pd.read_csv(P1 / "internal_consistency.csv")[["star_id", "radial_mean_n_local", "absolute_global_local_difference"]], on="star_id")
-        .merge(pd.read_csv(P1 / "quality_checks.csv")[["star_id", "hydrostatic_ok_5_percent", "hydrostatic_max_relative_error"]], on="star_id")
+        .merge(pd.read_csv(P1 / "quality_checks.csv")[["star_id", "hydrostatic_ok_5_percent", "hydrostatic_median_relative_error",
+                                                       "hydrostatic_max_relative_error", "regrid_hydrostatic_ok",
+                                                       "regrid_hydrostatic_median_relative_error", "regrid_hydrostatic_max_relative_error"]], on="star_id")
+        .merge(pd.read_csv(P1 / "grid_sensitivity.csv")[["star_id", "n_points_native", "n_global_native_grid",
+                                                         "delta_n_native_minus_uniform", "native_at_bound"]], on="star_id")
         .merge(pd.read_csv(P2 / "deviation_summary.csv"), on="star_id")
         .merge(pd.read_csv(P3 / "global_residuals.csv")[["star_id", "n_base", "delta_n_observed", "delta_n_theory", "delta_global"]], on="star_id")
         .merge(pd.read_csv(P3 / "anomaly_screening.csv")[["star_profile_id", "classification", "included_in_anomaly_rate"]]
@@ -208,8 +213,22 @@ def build_tables(d: dict) -> dict[str, pd.DataFrame]:
         n_core_mean=("n_core", "mean"), n_rad_mean=("n_rad", "mean"), n_conv_mean=("n_conv", "mean"),
         piecewise_success=("piecewise_success", "sum"),
         mean_abs_n_global_minus_mean_n_local=("absolute_global_local_difference", "mean"),
-        hydrostatic_pass_5pct=("hydrostatic_ok_5_percent", "sum"), snapshots=("star_id", "size"),
+        hydrostatic_pass_native=("hydrostatic_ok_5_percent", "sum"),
+        hydrostatic_pass_regrid=("regrid_hydrostatic_ok", "sum"),
+        f_test_p_below_0_05=("f_test_p_value", lambda s: int((s < 0.05).sum())),
+        snapshots=("star_id", "size"),
     ).reset_index()
+
+    t["t4_04b_grid_sensitivity_by_stage"] = f.groupby("evolution_stage").agg(
+        snapshots=("star_id", "size"),
+        n_global_uniform_median=("n_global", "median"),
+        n_global_native_median=("n_global_native_grid", "median"),
+        delta_n_median=("delta_n_native_minus_uniform", "median"),
+        delta_n_min=("delta_n_native_minus_uniform", "min"),
+        delta_n_max=("delta_n_native_minus_uniform", "max"),
+        native_at_bound=("native_at_bound", "sum"),
+        regrid_hydrostatic_max_error_median=("regrid_hydrostatic_max_relative_error", "median"),
+    ).reindex([s for s in STAGES if s in set(f["evolution_stage"])]).reset_index()
 
     contrib = d["contrib"].merge(f[["star_id", "initial_mass_msun", "evolution_stage"]], on="star_id")
     by_star = contrib.pivot_table(index="initial_mass_msun", columns="driver", values="absolute_contribution_percent",
@@ -228,7 +247,7 @@ def build_tables(d: dict) -> dict[str, pd.DataFrame]:
         "Mean delta_n (mass-weighted)": f[drv].mean(), "Median delta_n": f[drv].median(), "Max delta_n": f[drv].max(),
         "Mean contribution (%)": contrib.loc[contrib["driver"] == drv, "absolute_contribution_percent"].mean(),
         "Snapshots where dominant": int((dominant["driver"] == drv).sum()),
-        "Median sigma (1% input error, innermost layer)": err[f"sigma_{drv}"].median(),
+        "Median sigma (1% input error; innermost layer, nuclear term over all zones)": err[f"sigma_{drv}"].median(),
     } for drv in DRIVERS])
 
     t["t4_08_global_residual_by_star"] = f.groupby("initial_mass_msun").agg(
@@ -469,6 +488,9 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     masses = ", ".join(f"{x:g}" for x in sorted(f["initial_mass_msun"].unique()))
     at_bound = f[f["at_n_bound"]]
     hydro_pass = int(f["hydrostatic_ok_5_percent"].sum())
+    regrid_pass = int(f["regrid_hydrostatic_ok"].sum())
+    f_sig = int((f["f_test_p_value"] < 0.05).sum())
+    stage_order = lambda frame: sorted(frame.groupby("evolution_stage"), key=lambda kv: STAGES.index(kv[0]))
     gl = f["absolute_global_local_difference"]
     contrib = d["contrib"]
     mean_contrib = contrib.groupby("driver")["absolute_contribution_percent"].mean()
@@ -587,22 +609,47 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
                   .reindex([s for s in STAGES if s in set(f["evolution_stage"])]).items())
       + ": agreement is best on the main sequence and worst after core helium burning, where n_local varies strongly "
       "across the star and a single n is not representative.")
-    w(f"* **Piecewise vs global chi^2.** The piecewise chi^2 is lower for all {len(f)} snapshots, **but the two "
-      "statistics are not on the same scale**: the global fit's chi^2 is computed on rho(r) with a 3% error model, "
-      "the piecewise fit's on ln P versus ln rho. The comparison therefore does not yet demonstrate the "
-      "\"significantly lower chi^2\" required by Chapter 3; a like-for-like comparison (both on rho(r), or an F-test "
-      "on the same residuals) is needed before this claim is made.")
-    w(f"* **Hydrostatic equilibrium check.** Only {hydro_pass} of {len(f)} regridded profiles satisfy dP/dr = -Gm rho/r^2 "
-      "to within 5% everywhere: "
-      + ", ".join(f"{s} {int(g['hydrostatic_ok_5_percent'].sum())}/{len(g)}" for s, g in
-                  sorted(f.groupby("evolution_stage"), key=lambda kv: STAGES.index(kv[0])))
-      + ". Failures are retained, not removed, and are concentrated in post-main-sequence models; their cause "
-      "(model physics vs regridding of steep envelope gradients) has not been isolated.")
+    w(f"* **Piecewise vs single polytrope (like-for-like).** The reported global n comes from a Lane-Emden fit to "
+      "rho(r), while the piecewise fit works on ln P versus ln rho, so their chi^2 values are not comparable. The "
+      "test is therefore run on the piecewise fit's own residuals and error model: a single polytrope P = K rho^gamma "
+      "(2 free parameters) against the continuous three-zone fit (6 parameters, 2 continuity constraints, so 4 free). "
+      f"The models are nested, so an F-test applies. The three-zone fit is significantly better (p < 0.05) for "
+      f"{f_sig} of {len(f)} snapshots; median F = {_f(f['f_statistic'].median(), 1)}, median reduced chi^2 "
+      f"{_f(f['chi2_single_polytrope'].median(), 2)} (single) vs {_f(f['chi2_piecewise'].median(), 2)} (piecewise). "
+      "By stage: "
+      + ", ".join(f"{s} {int((g['f_test_p_value'] < 0.05).sum())}/{len(g)}" for s, g in stage_order(f))
+      + ".")
+    w(f"* **Hydrostatic equilibrium.** The check integrates dP/dr = -G m rho / r^2 inward from the surface on each "
+      "model's own (native) MESA grid and compares the result with the tabulated pressure (pass: median |P_int - P|/P "
+      f"<= 5% and 95th percentile <= 25%, r/R <= 0.98). All MESA inputs are in balance: {hydro_pass} of {len(f)} pass, "
+      f"median residual {_f(100 * f['hydrostatic_median_relative_error'].median(), 2)}% (max over all points and "
+      f"snapshots {_f(100 * f['hydrostatic_max_relative_error'].max(), 1)}%, from mixing MESA's cell-centre and "
+      "cell-face quantities). An earlier version of this check used pointwise finite differences on the regridded "
+      "profile and failed most evolved snapshots; those failures came from the regridding (below), not from the models.")
+    w(f"* **Regridding fidelity.** The same test on the {_grid_points(f)}-point uniform radial grid used for every fit "
+      f"passes the bulk criterion for {regrid_pass} of {len(f)} snapshots, but the worst-point error grows with evolution (median per stage: "
+      + ", ".join(f"{s} {_f(100 * g['regrid_hydrostatic_max_relative_error'].median(), 0)}%" for s, g in stage_order(f))
+      + "). A uniform grid in r has its first step at R/(N-1); in evolved stars the dense core is smaller than that, "
+      "so the core is represented by one or two points.")
+    w(f"* **Grid sensitivity of n_global.** Refitting the same Lane-Emden model to the native MESA grid instead of the "
+      "uniform grid changes n_global (Table 4.4b): median change "
+      + ", ".join(f"{s} {g['delta_n_native_minus_uniform'].median():+.2f}" for s, g in stage_order(f))
+      + f"; {int(f['native_at_bound'].sum())} native-grid fits sit at the n = 8 bound. The fit weights every grid point "
+      "equally, so n_global depends on how the radius is sampled; the uniform-grid values are the ones reported "
+      "throughout this chapter, and only their stage-to-stage trends (not their absolute values for evolved stars) "
+      "should be treated as robust.")
     w("")
     w("Table 4.4 - Piecewise indices and internal consistency per star "
       "(`tables/t4_04_piecewise_and_internal_consistency_by_star.csv`)")
     w("")
     w(_md_table(t["t4_04_piecewise_and_internal_consistency_by_star"], {"initial_mass_msun": "g"}))
+    w("")
+    w("Table 4.4b - n_global on the uniform analysis grid vs the native MESA grid, by stage "
+      "(`tables/t4_04b_grid_sensitivity_by_stage.csv`)")
+    w("")
+    w(_md_table(t["t4_04b_grid_sensitivity_by_stage"], {
+        "n_global_uniform_median": ".2f", "n_global_native_median": ".2f", "delta_n_median": "+.2f",
+        "delta_n_min": "+.2f", "delta_n_max": "+.2f", "regrid_hydrostatic_max_error_median": ".2f"}))
     w("")
     if "pkg:internal_external_validation" in figs:
         w(f"![Internal consistency]({figs['pkg:internal_external_validation']})")
@@ -637,10 +684,18 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     err = d["driver_err"]
     w(f"* **Error propagation** (1% input uncertainty, evaluated at the innermost processed layer only; Table 4.7): "
       f"the radiation term is well constrained (median sigma {err['sigma_delta_n_rad'].median():.3f} on a median "
-      f"central value of {err['delta_n_rad'].median():.2f}), but the nuclear-concentration term is not: its median "
-      f"propagated sigma ({err['sigma_delta_n_nuc'].median():.2f}) exceeds the term itself (at most 0.5), so its "
-      "contribution percentage should be read as indicative only. The convection, composition and degeneracy terms are "
-      "zero at the centre, so their single-layer sigma is uninformative; a full radial propagation is future work.")
+      f"central value of {err['delta_n_rad'].median():.2f}). The nuclear-concentration term is a ratio of two radial "
+      "integrals (core vs total nuclear luminosity), so it is propagated over every zone: a 1% relative error that is "
+      f"the same in every zone cancels exactly (sigma {err['sigma_delta_n_nuc_correlated'].max():.1e}), and independent "
+      f"1% per-zone errors (500 seeded Monte Carlo draws) give a median sigma of {err['sigma_delta_n_nuc'].median():.1e} "
+      f"(max {err['sigma_delta_n_nuc'].max():.1e}) on a median term of {err['delta_n_nuc'].median():.3f}. The term is "
+      f"capped at 0.5 when all nuclear burning lies inside 0.1 R, which holds for "
+      f"{int((err['delta_n_nuc'] >= 0.4999).sum())} of {len(err)} snapshots; there the ratio is insensitive to input "
+      "errors, which is why the per-zone sigma is so small. An earlier "
+      "estimate that shifted every zone by 1% of the peak value (kept as `sigma_delta_n_nuc_additive_offset`, median "
+      f"{err['sigma_delta_n_nuc_additive_offset'].median():.2f}) overstated the error by adding luminosity to the "
+      "envelope. The convection, composition and degeneracy terms are zero at the centre, so their single-layer sigma "
+      "is uninformative; a full radial propagation for those terms is future work.")
     w("")
     w(f"![Figure 4.4]({figs['drivers']})")
     w("")
@@ -658,7 +713,7 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w("Table 4.7 - Driver statistics (`tables/t4_07_driver_statistics.csv`)")
     w("")
     w(_md_table(t["t4_07_driver_statistics"], {"Mean contribution (%)": ".1f",
-                                               "Median sigma (1% input error, innermost layer)": ".2e"}))
+                                               "Median sigma (1% input error; innermost layer, nuclear term over all zones)": ".2e"}))
     w("")
     for key, caption in (("pkg:driver_error_propagation", "Driver values with propagated uncertainty (evidence package)."),
                          ("pkg:driver_delta_global_correlation", "Correlation of each driver with delta_global (evidence package)."),
@@ -997,8 +1052,12 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w(f"1. **Sample scope.** {n_stars} MESA-Web stars, 0.8-5 Msun, Z = 0.02 only; not 0.1-10 Msun and not the "
       ">50,000-model MIST/BaSTI grid described in Chapter 1. The scope statement must be narrowed to match.")
     w(f"2. **Fitter bound.** {len(at_bound)} evolved snapshots hit n_global = 8 (unconstrained).")
-    w("3. **Piecewise vs global chi^2** are not computed on the same quantity (Section 4.1.3).")
-    w(f"4. **Hydrostatic check:** {len(f) - hydro_pass} of {len(f)} regridded profiles fail the 5% criterion.")
+    w(f"3. **Piecewise vs global chi^2.** The reported chi^2 values are on different quantities; the like-for-like "
+      f"F-test (Section 4.1.3) favours the three-zone fit for {f_sig} of {len(f)} snapshots.")
+    w(f"4. **Radial grid.** The MESA inputs are in hydrostatic balance ({hydro_pass}/{len(f)}), but the "
+      f"{_grid_points(f)}-point uniform grid under-resolves the cores of evolved stars, and n_global changes with "
+      "the sampling (Table 4.4b). A grid uniform in mass or in log r would fix the resolution, at the cost of "
+      "regenerating every result and the PINN dataset.")
     w("5. **Anomalies** are all evolved giants where the driver model over-predicts the deviation; no candidate with "
       "unexplained physics was found in this sample.")
     if loto:
@@ -1037,7 +1096,8 @@ SOURCE_FILES = [
     (P1 / "local_n_error_propagation.csv", "n_local with propagated uncertainty"),
     (P1 / "bootstrap_protocol.json", "Bootstrap sigma_n per snapshot (1000 resamples)"),
     (P1 / "global_parameters.csv", "Mass, radius, Teff, L, age, stage per snapshot"),
-    (P1 / "quality_checks.csv", "Preprocessing / hydrostatic checks"),
+    (P1 / "quality_checks.csv", "Preprocessing / hydrostatic checks (native grid and 500-point regrid)"),
+    (P1 / "grid_sensitivity.csv", "n_global on the uniform analysis grid vs the native MESA grid"),
     (P1 / "source_manifest.csv", "Provenance and SHA-256 of every raw profile"),
     (P2 / "deviation_summary.csv", "Mass-weighted delta_n_i per snapshot"),
     (P2 / "driver_error_propagation.csv", "Driver uncertainties (1% input error)"),

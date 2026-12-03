@@ -35,13 +35,16 @@ from stellar_analyzer.core.deviation_drivers import (
     calculate_delta_n_nuc,
     calculate_delta_n_rad,
 )
+from stellar_analyzer.core.global_fit import fit_global_polytrope
 from stellar_analyzer.core.pipeline import analyze_profile
+from stellar_analyzer.core.preprocess import _as_profile_dict, _sort_and_deduplicate, convert_to_cgs
 from stellar_analyzer.core.uncertainty import (
     bootstrap_global_n,
     propagate_delta_n_conv_error,
     propagate_delta_n_deg_error,
     propagate_delta_n_mu_error,
     propagate_delta_n_nuc_error,
+    propagate_delta_n_nuc_error_relative,
     propagate_delta_n_rad_error,
     propagate_local_n_error,
 )
@@ -783,6 +786,13 @@ def _reference_record() -> dict:
     return record
 
 
+def _native_profile(model) -> dict[str, np.ndarray]:
+    """The model's own radial grid in CGS, cleaned but not resampled."""
+
+    arrays, metadata = _as_profile_dict(model)
+    return _sort_and_deduplicate(convert_to_cgs(arrays, metadata))
+
+
 def _bootstrap_profile(task: tuple[str, int, int, int]) -> dict:
     job_text, profile_number, resamples, seed = task
     result = analyze_profile(load_mesa_web_job(Path(job_text), profile_number))
@@ -998,6 +1008,7 @@ Important interpretation notes:
     local_n_uncertainty_rows: list[dict] = []
     internal_consistency_rows: list[dict] = []
     radial_driver_rows: list[dict] = []
+    grid_sensitivity_rows: list[dict] = []
     screening_order: dict[str, tuple[int, int]] = {}
     job_index = {str(j): i for i, j in enumerate(jobs)}
 
@@ -1076,13 +1087,31 @@ Important interpretation notes:
                 "density_positive": bool(np.all(profile["rho"] > 0)),
                 "pressure_positive": bool(np.all(profile["pressure"] > 0)),
                 "temperature_positive": bool(np.all(profile["temperature"] > 0)),
+                # Native-grid check of the input model (integrated-pressure form).
                 "hydrostatic_ok_5_percent": bool(result["preprocessing"]["hydrostatic_ok"]),
+                "hydrostatic_median_relative_error": float(result["preprocessing"]["hydrostatic_median_relative_error"]),
                 "hydrostatic_max_relative_error": float(result["preprocessing"]["hydrostatic_max_relative_error"]),
+                # Same test on the 500-point uniform grid the analysis uses.
+                "regrid_hydrostatic_ok": bool(result["preprocessing"]["regrid_hydrostatic_ok"]),
+                "regrid_hydrostatic_median_relative_error": float(result["preprocessing"]["regrid_hydrostatic_median_relative_error"]),
+                "regrid_hydrostatic_max_relative_error": float(result["preprocessing"]["regrid_hydrostatic_max_relative_error"]),
                 "issues": " | ".join(result["preprocessing"]["issues"]),
             }
         )
 
         global_fit_rows.append({"star_id": star_id, **result["global_fit"]})
+        native = _native_profile(model)
+        native_fit = fit_global_polytrope(native["radius"], native["rho"], float(result["input"]["teff"]))
+        grid_sensitivity_rows.append({
+            "star_id": star_id,
+            "evolution_stage": stage,
+            "n_points_native": int(native["radius"].size),
+            "n_global_uniform_500": float(result["global_fit"]["n_global"]),
+            "n_global_native_grid": float(native_fit.n_global),
+            "delta_n_native_minus_uniform": float(native_fit.n_global - result["global_fit"]["n_global"]),
+            "uniform_at_bound": bool(result["global_fit"]["at_bound"]),
+            "native_at_bound": bool(native_fit.at_bound),
+        })
         piecewise_rows.append({"star_id": star_id, **result["piecewise_fit"]})
         local_rows.extend(
             {
@@ -1229,6 +1258,12 @@ Important interpretation notes:
             sigma_rho=0.01 * float(np.nanmedian(rho_profile)),
             sigma_r=0.01 * float(np.nanmax(radius)),
         )
+        # The additive-offset estimate above shifts every zone by 1% of the
+        # peak epsilon, which inflates the envelope and overstates sigma; the
+        # relative (per-zone multiplicative) Monte Carlo is the reported value.
+        nuc_relative = propagate_delta_n_nuc_error_relative(
+            epsilon_profile, rho_profile, radius, relative_uncertainty=0.01, draws=500, seed=bootstrap_seed,
+        )
 
         driver_uncertainty_rows.append(
             {
@@ -1243,7 +1278,9 @@ Important interpretation notes:
                 "delta_n_deg": deg_propagated["base"],
                 "sigma_delta_n_deg": deg_propagated["sigma"],
                 "delta_n_nuc": nuc_propagated["base"],
-                "sigma_delta_n_nuc": nuc_propagated["sigma"],
+                "sigma_delta_n_nuc": nuc_relative["sigma"],
+                "sigma_delta_n_nuc_correlated": nuc_relative["sigma_correlated"],
+                "sigma_delta_n_nuc_additive_offset": nuc_propagated["sigma"],
             }
         )
 
@@ -1272,6 +1309,7 @@ Important interpretation notes:
     _write_csv(part1 / "quality_checks.csv", quality_rows)
     _write_csv(part1 / "global_fits.csv", global_fit_rows)
     _write_csv(part1 / "piecewise_fits.csv", piecewise_rows)
+    _write_csv(part1 / "grid_sensitivity.csv", grid_sensitivity_rows)
     _write_csv(part1 / "local_indices.csv", local_rows)
     _write_csv(part1 / "internal_consistency.csv", internal_consistency_rows)
     _write_csv(part2 / "radial_deviation_profiles.csv", radial_driver_rows)
@@ -1377,6 +1415,12 @@ Important interpretation notes:
             ),
             "hydrostatic_pass_count": sum(row["hydrostatic_ok_5_percent"] for row in quality_rows),
             "hydrostatic_fail_count": sum(not row["hydrostatic_ok_5_percent"] for row in quality_rows),
+            "hydrostatic_check": "native grid, |P_int - P|/P with median <= 5% and p95 <= 25% (r/R <= 0.98)",
+            "regrid_hydrostatic_pass_count": sum(row["regrid_hydrostatic_ok"] for row in quality_rows),
+            "global_fits_at_n_bound": sum(bool(row["at_bound"]) for row in global_fit_rows),
+            "piecewise_f_test_significant_count": sum(
+                float(row["f_test_p_value"]) < 0.05 for row in piecewise_rows if np.isfinite(float(row["f_test_p_value"]))
+            ),
             "external_validation": external_summary,
             "external_multitrack_ready": multitrack["ready"],
             "external_multitrack_errors": multitrack["errors"],

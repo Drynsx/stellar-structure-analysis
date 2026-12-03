@@ -11,7 +11,8 @@ Copies of the evidence files the Chapter 4 numbers are read from.
 | `local_n_error_propagation.csv` | `paper_report_data/01_part1_polytropic_indices/local_n_error_propagation.csv` | n_local with propagated uncertainty |
 | `bootstrap_protocol.json` | `paper_report_data/01_part1_polytropic_indices/bootstrap_protocol.json` | Bootstrap sigma_n per snapshot (1000 resamples) |
 | `global_parameters.csv` | `paper_report_data/01_part1_polytropic_indices/global_parameters.csv` | Mass, radius, Teff, L, age, stage per snapshot |
-| `quality_checks.csv` | `paper_report_data/01_part1_polytropic_indices/quality_checks.csv` | Preprocessing / hydrostatic checks |
+| `quality_checks.csv` | `paper_report_data/01_part1_polytropic_indices/quality_checks.csv` | Preprocessing / hydrostatic checks (native grid and 500-point regrid) |
+| `grid_sensitivity.csv` | `paper_report_data/01_part1_polytropic_indices/grid_sensitivity.csv` | n_global on the uniform analysis grid vs the native MESA grid |
 | `source_manifest.csv` | `paper_report_data/01_part1_polytropic_indices/source_manifest.csv` | Provenance and SHA-256 of every raw profile |
 | `deviation_summary.csv` | `paper_report_data/02_part2_physical_deviations/deviation_summary.csv` | Mass-weighted delta_n_i per snapshot |
 | `driver_error_propagation.csv` | `paper_report_data/02_part2_physical_deviations/driver_error_propagation.csv` | Driver uncertainties (1% input error) |

@@ -281,6 +281,50 @@ def propagate_delta_n_nuc_error(
     }
 
 
+def propagate_delta_n_nuc_error_relative(
+    epsilon_array: np.ndarray,
+    rho_array: np.ndarray,
+    r_array: np.ndarray,
+    relative_uncertainty: float = 0.01,
+    draws: int = 500,
+    seed: int = 0,
+) -> dict[str, float]:
+    """Propagate a relative input uncertainty through the nuclear-concentration driver.
+
+    delta_n_nuc is half the fraction of the nuclear luminosity produced inside
+    0.1 R, i.e. a ratio of two integrals of epsilon * rho * 4 pi r^2. So:
+
+    * a fully correlated relative error (every zone scaled by the same factor,
+      in epsilon, rho or a uniform rescaling of r) cancels exactly, and
+    * independent per-zone relative errors are estimated here by Monte Carlo:
+      each draw multiplies epsilon and rho in every zone by independent
+      Gaussian factors 1 + relative_uncertainty * N(0, 1), and the standard
+      deviation of the recomputed driver is reported.
+
+    Radius is not perturbed per zone, because per-zone radius noise would break
+    the monotonic grid; its uniform rescaling cancels as above.
+    """
+
+    epsilon = np.asarray(epsilon_array, dtype=float)
+    rho = np.asarray(rho_array, dtype=float)
+    radius = np.asarray(r_array, dtype=float)
+    base = float(calculate_delta_n_nuc(epsilon, rho, radius))
+    rng = np.random.default_rng(seed)
+    samples = np.empty(draws, dtype=float)
+    for index in range(draws):
+        eps_factor = 1.0 + relative_uncertainty * rng.standard_normal(epsilon.shape)
+        rho_factor = 1.0 + relative_uncertainty * rng.standard_normal(rho.shape)
+        samples[index] = calculate_delta_n_nuc(epsilon * eps_factor, rho * rho_factor, radius)
+    scaled = float(calculate_delta_n_nuc(epsilon * (1.0 + relative_uncertainty), rho * (1.0 + relative_uncertainty), radius))
+    return {
+        "base": base,
+        "sigma": float(np.std(samples, ddof=1)),
+        "sigma_correlated": abs(scaled - base),
+        "draws": int(draws),
+        "relative_uncertainty": float(relative_uncertainty),
+    }
+
+
 def propagate_local_n_error(
     pressure: np.ndarray,
     rho: np.ndarray,

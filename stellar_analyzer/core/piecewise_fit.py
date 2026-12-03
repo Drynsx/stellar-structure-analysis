@@ -10,6 +10,10 @@ try:
     from scipy.optimize import minimize
 except Exception:  # pragma: no cover - minimal/broken local environments.
     minimize = None
+try:
+    from scipy.stats import f as f_distribution
+except Exception:  # pragma: no cover - minimal/broken local environments.
+    f_distribution = None
 
 
 @dataclass
@@ -22,6 +26,14 @@ class PiecewiseFitResult:
     beats_global: bool | None = None
     success: bool = True
     message: str = ""
+    # Like-for-like comparison on the same ln P - ln rho residuals and weights:
+    # a single polytrope P = K rho^gamma (2 free parameters) against the
+    # continuous three-zone fit (6 parameters - 2 continuity constraints = 4).
+    # The models are nested, so an F-test applies.
+    chi2_single_polytrope: float = float("nan")
+    n_single_polytrope: float = float("nan")
+    f_statistic: float = float("nan")
+    f_test_p_value: float = float("nan")
 
     def __iter__(self):
         yield self.n_core
@@ -135,6 +147,20 @@ def fit_piecewise(
 
     gammas = x_fit[:3]
     chi2 = float(np.sum(residual(x_fit) ** 2) / max(len(radius) - 6, 1))
+
+    weights = 1.0 / sigma
+    design = np.column_stack([np.ones_like(log_rho), log_rho]) * weights[:, None]
+    single, *_ = np.linalg.lstsq(design, log_p * weights, rcond=None)
+    rss_single = float(np.sum(((log_p - single[0] - single[1] * log_rho) / sigma) ** 2))
+    rss_piecewise = float(np.sum(residual(x_fit) ** 2))
+    n_samples = len(radius)
+    p_single, p_piecewise = 2, 4
+    dof = max(n_samples - p_piecewise, 1)
+    if rss_piecewise > 0:
+        f_stat = ((rss_single - rss_piecewise) / (p_piecewise - p_single)) / (rss_piecewise / dof)
+    else:
+        f_stat = float("inf")
+    p_value = float(f_distribution.sf(f_stat, p_piecewise - p_single, dof)) if f_distribution is not None else float("nan")
     errors = {}
     for boundary, name, pair in ((0.25, "core_rad", (0, 1)), (0.70, "rad_conv", (1, 2))):
         boundary_log_rho = float(np.interp(boundary, rfrac, log_rho))
@@ -152,4 +178,8 @@ def fit_piecewise(
         beats_global=None if global_chi2 is None else bool(chi2 < global_chi2),
         success=bool(result.success),
         message=str(result.message),
+        chi2_single_polytrope=rss_single / max(n_samples - p_single, 1),
+        n_single_polytrope=_n_from_gamma(float(single[1])),
+        f_statistic=float(f_stat),
+        f_test_p_value=p_value,
     )

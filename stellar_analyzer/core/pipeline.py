@@ -233,6 +233,10 @@ def analyze_profile(
     preprocessing = {
         "hydrostatic_ok": prepared.hydrostatic_ok,
         "hydrostatic_max_relative_error": prepared.hydrostatic_max_relative_error,
+        "hydrostatic_median_relative_error": prepared.hydrostatic_median_relative_error,
+        "regrid_hydrostatic_ok": prepared.regrid_hydrostatic_ok,
+        "regrid_hydrostatic_median_relative_error": prepared.regrid_hydrostatic_median_relative_error,
+        "regrid_hydrostatic_max_relative_error": prepared.regrid_hydrostatic_max_relative_error,
         "issues": prepared.issues,
         "points": n_points,
     }

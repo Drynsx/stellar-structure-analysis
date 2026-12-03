@@ -1,6 +1,6 @@
 # Chapter 4 - Results
 
-*Generated 2026-12-03 by `scripts/build_chapter4_results.py` from commit `397b862`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
+*Generated 2026-12-03 by `scripts/build_chapter4_results.py` from commit `2399b02`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
 
 ## 4.0 Data actually analysed
 
@@ -84,22 +84,34 @@ Figure 4.3b - Local index n(r) with propagated uncertainty (evidence package).
 ### 4.1.3 Internal consistency
 
 * **Global vs radially averaged local index.** |n_global - <n_local>| has mean 1.19 and median 0.65; it is below 0.5 for 30 of 73 snapshots. By stage the median is pre-main-sequence 0.40, main-sequence 0.14, post-main-sequence 0.46, core-helium-burning 0.24, post-core-helium-burning 1.31: agreement is best on the main sequence and worst after core helium burning, where n_local varies strongly across the star and a single n is not representative.
-* **Piecewise vs global chi^2.** The piecewise chi^2 is lower for all 73 snapshots, **but the two statistics are not on the same scale**: the global fit's chi^2 is computed on rho(r) with a 3% error model, the piecewise fit's on ln P versus ln rho. The comparison therefore does not yet demonstrate the "significantly lower chi^2" required by Chapter 3; a like-for-like comparison (both on rho(r), or an F-test on the same residuals) is needed before this claim is made.
-* **Hydrostatic equilibrium check.** Only 27 of 73 regridded profiles satisfy dP/dr = -Gm rho/r^2 to within 5% everywhere: pre-main-sequence 16/17, main-sequence 7/7, post-main-sequence 1/15, core-helium-burning 0/4, post-core-helium-burning 3/30. Failures are retained, not removed, and are concentrated in post-main-sequence models; their cause (model physics vs regridding of steep envelope gradients) has not been isolated.
+* **Piecewise vs single polytrope (like-for-like).** The reported global n comes from a Lane-Emden fit to rho(r), while the piecewise fit works on ln P versus ln rho, so their chi^2 values are not comparable. The test is therefore run on the piecewise fit's own residuals and error model: a single polytrope P = K rho^gamma (2 free parameters) against the continuous three-zone fit (6 parameters, 2 continuity constraints, so 4 free). The models are nested, so an F-test applies. The three-zone fit is significantly better (p < 0.05) for 71 of 73 snapshots; median F = 133.8, median reduced chi^2 0.23 (single) vs 0.14 (piecewise). By stage: pre-main-sequence 17/17, main-sequence 7/7, post-main-sequence 14/15, core-helium-burning 4/4, post-core-helium-burning 29/30.
+* **Hydrostatic equilibrium.** The check integrates dP/dr = -G m rho / r^2 inward from the surface on each model's own (native) MESA grid and compares the result with the tabulated pressure (pass: median |P_int - P|/P <= 5% and 95th percentile <= 25%, r/R <= 0.98). All MESA inputs are in balance: 73 of 73 pass, median residual 0.68% (max over all points and snapshots 8.6%, from mixing MESA's cell-centre and cell-face quantities). An earlier version of this check used pointwise finite differences on the regridded profile and failed most evolved snapshots; those failures came from the regridding (below), not from the models.
+* **Regridding fidelity.** The same test on the 500-point uniform radial grid used for every fit passes the bulk criterion for 73 of 73 snapshots, but the worst-point error grows with evolution (median per stage: pre-main-sequence 3%, main-sequence 5%, post-main-sequence 113%, core-helium-burning 95%, post-core-helium-burning 102%). A uniform grid in r has its first step at R/(N-1); in evolved stars the dense core is smaller than that, so the core is represented by one or two points.
+* **Grid sensitivity of n_global.** Refitting the same Lane-Emden model to the native MESA grid instead of the uniform grid changes n_global (Table 4.4b): median change pre-main-sequence +0.35, main-sequence -1.63, post-main-sequence +5.27, core-helium-burning +3.76, post-core-helium-burning +4.97; 41 native-grid fits sit at the n = 8 bound. The fit weights every grid point equally, so n_global depends on how the radius is sampled; the uniform-grid values are the ones reported throughout this chapter, and only their stage-to-stage trends (not their absolute values for evolved stars) should be treated as robust.
 
 Table 4.4 - Piecewise indices and internal consistency per star (`tables/t4_04_piecewise_and_internal_consistency_by_star.csv`)
 
-| initial_mass_msun | n_core_mean | n_rad_mean | n_conv_mean | piecewise_success | mean_abs_n_global_minus_mean_n_local | hydrostatic_pass_5pct | snapshots |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.8 | 4.075 | 1.935 | 2.339 | 9 | 0.278 | 8 | 9 |
-| 1 | 1.824 | 2.045 | 2.352 | 8 | 0.324 | 8 | 8 |
-| 1.2 | 2.326 | 1.530 | 2.009 | 8 | 1.593 | 1 | 8 |
-| 1.5 | 2.169 | 1.668 | 2.193 | 8 | 0.774 | 1 | 8 |
-| 1.8 | 2.015 | 1.664 | 2.205 | 8 | 0.692 | 1 | 8 |
-| 2 | 2.101 | 1.605 | 2.187 | 8 | 0.675 | 2 | 8 |
-| 3 | 1.976 | 1.770 | 1.860 | 8 | 0.788 | 3 | 8 |
-| 4 | 2.118 | 1.772 | 1.863 | 8 | 1.769 | 2 | 8 |
-| 5 | 2.522 | 1.889 | 3.038 | 8 | 3.901 | 1 | 8 |
+| initial_mass_msun | n_core_mean | n_rad_mean | n_conv_mean | piecewise_success | mean_abs_n_global_minus_mean_n_local | hydrostatic_pass_native | hydrostatic_pass_regrid | f_test_p_below_0_05 | snapshots |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.8 | 4.075 | 1.935 | 2.339 | 9 | 0.278 | 9 | 9 | 9 | 9 |
+| 1 | 1.824 | 2.045 | 2.352 | 8 | 0.324 | 8 | 8 | 8 | 8 |
+| 1.2 | 2.326 | 1.530 | 2.009 | 8 | 1.593 | 8 | 8 | 7 | 8 |
+| 1.5 | 2.169 | 1.668 | 2.193 | 8 | 0.774 | 8 | 8 | 8 | 8 |
+| 1.8 | 2.015 | 1.664 | 2.205 | 8 | 0.692 | 8 | 8 | 7 | 8 |
+| 2 | 2.101 | 1.605 | 2.187 | 8 | 0.675 | 8 | 8 | 8 | 8 |
+| 3 | 1.976 | 1.770 | 1.860 | 8 | 0.788 | 8 | 8 | 8 | 8 |
+| 4 | 2.118 | 1.772 | 1.863 | 8 | 1.769 | 8 | 8 | 8 | 8 |
+| 5 | 2.522 | 1.889 | 3.038 | 8 | 3.901 | 8 | 8 | 8 | 8 |
+
+Table 4.4b - n_global on the uniform analysis grid vs the native MESA grid, by stage (`tables/t4_04b_grid_sensitivity_by_stage.csv`)
+
+| evolution_stage | snapshots | n_global_uniform_median | n_global_native_median | delta_n_median | delta_n_min | delta_n_max | native_at_bound | regrid_hydrostatic_max_error_median |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| pre-main-sequence | 17 | 1.90 | 2.24 | +0.35 | -1.42 | +0.50 | 0 | 0.03 |
+| main-sequence | 7 | 2.72 | 1.23 | -1.63 | -2.17 | -1.18 | 0 | 0.05 |
+| post-main-sequence | 15 | 2.34 | 8.00 | +5.27 | +0.13 | +5.70 | 9 | 1.13 |
+| core-helium-burning | 4 | 2.13 | 6.11 | +3.76 | +0.94 | +5.88 | 2 | 0.95 |
+| post-core-helium-burning | 30 | 3.03 | 8.00 | +4.97 | -0.00 | +5.82 | 30 | 1.02 |
 
 ![Internal consistency](figures/pkg_01_internal_external_validation.png)
 
@@ -114,7 +126,7 @@ Each driver's mass-weighted <delta_n_i> was converted into a relative contributi
 * **By evolutionary stage** (Table 4.6): pre-main-sequence: convection 91%, then nuclear concentration 8%; main-sequence: nuclear concentration 61%, then degeneracy 26%; post-main-sequence: radiation pressure 51%, then convection 23%; core-helium-burning: radiation pressure 46%, then convection 24%; post-core-helium-burning: radiation pressure 74%, then convection 11%. Convection controls the fully convective pre-main-sequence models, central energy concentration (with degeneracy) the main sequence, and radiation pressure every post-main-sequence stage.
 * **By mass** (Table 4.5): the radiation-pressure share grows with mass among the evolved-track stars, from 56% at 1.2 Msun to 75% at 5 Msun, while the 0.8 and 1.0 Msun samples (pre-main-sequence and main-sequence only) are convection-dominated.
 * The composition-gradient term is negligible everywhere (mean f_mu = 0.25%); with the Chapter 3 coefficient (0.8) and H_rho in units of R it cannot compete with the other drivers.
-* **Error propagation** (1% input uncertainty, evaluated at the innermost processed layer only; Table 4.7): the radiation term is well constrained (median sigma 0.087 on a median central value of 6.98), but the nuclear-concentration term is not: its median propagated sigma (1.64) exceeds the term itself (at most 0.5), so its contribution percentage should be read as indicative only. The convection, composition and degeneracy terms are zero at the centre, so their single-layer sigma is uninformative; a full radial propagation is future work.
+* **Error propagation** (1% input uncertainty, evaluated at the innermost processed layer only; Table 4.7): the radiation term is well constrained (median sigma 0.087 on a median central value of 6.98). The nuclear-concentration term is a ratio of two radial integrals (core vs total nuclear luminosity), so it is propagated over every zone: a 1% relative error that is the same in every zone cancels exactly (sigma 2.8e-16), and independent 1% per-zone errors (500 seeded Monte Carlo draws) give a median sigma of 2.5e-16 (max 3.7e-04) on a median term of 0.500. The term is capped at 0.5 when all nuclear burning lies inside 0.1 R, which holds for 49 of 73 snapshots; there the ratio is insensitive to input errors, which is why the per-zone sigma is so small. An earlier estimate that shifted every zone by 1% of the peak value (kept as `sigma_delta_n_nuc_additive_offset`, median 1.64) overstated the error by adding luminosity to the envelope. The convection, composition and degeneracy terms are zero at the centre, so their single-layer sigma is uninformative; a full radial propagation for those terms is future work.
 
 ![Figure 4.4](figures/fig4_04_driver_contribution_by_star.png)
 
@@ -146,12 +158,12 @@ Table 4.6 - Mean contribution per evolutionary stage, % (`tables/t4_06_driver_co
 
 Table 4.7 - Driver statistics (`tables/t4_07_driver_statistics.csv`)
 
-| Driver | Mean delta_n (mass-weighted) | Median delta_n | Max delta_n | Mean contribution (%) | Snapshots where dominant | Median sigma (1% input error, innermost layer) |
+| Driver | Mean delta_n (mass-weighted) | Median delta_n | Max delta_n | Mean contribution (%) | Snapshots where dominant | Median sigma (1% input error; innermost layer, nuclear term over all zones) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Radiation pressure | 3.383 | 2.047 | 18.766 | 44.0 | 48 | 8.66e-02 |
 | Composition gradient | 0.005 | 0.004 | 0.027 | 0.2 | 0 | 1.61e-07 |
 | Convection | 0.723 | 0.855 | 1.260 | 32.6 | 18 | 0.00e+00 |
-| Nuclear concentration | 0.372 | 0.500 | 0.500 | 14.4 | 7 | 1.64e+00 |
+| Nuclear concentration | 0.372 | 0.500 | 0.500 | 14.4 | 7 | 2.48e-16 |
 | Degeneracy | 0.362 | 0.372 | 1.125 | 8.7 | 0 | 0.00e+00 |
 
 ![Driver values with propagated uncertainty (evidence package).](figures/pkg_02_driver_error_propagation.png)
@@ -377,8 +389,8 @@ For Kepler rows, delta_n is the fractional mass offset and central_value_error t
 
 1. **Sample scope.** 9 MESA-Web stars, 0.8-5 Msun, Z = 0.02 only; not 0.1-10 Msun and not the >50,000-model MIST/BaSTI grid described in Chapter 1. The scope statement must be narrowed to match.
 2. **Fitter bound.** 5 evolved snapshots hit n_global = 8 (unconstrained).
-3. **Piecewise vs global chi^2** are not computed on the same quantity (Section 4.1.3).
-4. **Hydrostatic check:** 46 of 73 regridded profiles fail the 5% criterion.
+3. **Piecewise vs global chi^2.** The reported chi^2 values are on different quantities; the like-for-like F-test (Section 4.1.3) favours the three-zone fit for 71 of 73 snapshots.
+4. **Radial grid.** The MESA inputs are in hydrostatic balance (73/73), but the 500-point uniform grid under-resolves the cores of evolved stars, and n_global changes with the sampling (Table 4.4b). A grid uniform in mass or in log r would fix the resolution, at the cost of regenerating every result and the PINN dataset.
 5. **Anomalies** are all evolved giants where the driver model over-predicts the deviation; no candidate with unexplained physics was found in this sample.
 6. **PINN generalisation** to an unseen star is worse than the random-split test loss suggests for 5 of 9 stars (Section 4.4.2); under-sampled stars (0.8 Msun: 9; 1 Msun: 8 snapshots) give noisy estimates; these stars also have a training loss above the median star when their snapshots are in training.
 7. **PSI** is an operational definition, not a formula from the literature.

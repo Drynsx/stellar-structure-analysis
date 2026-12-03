@@ -23,6 +23,9 @@ class GlobalFitResult:
     reduced_chi2: float
     success: bool
     message: str = ""
+    # True when the optimiser stopped at the n_global upper bound: the value is
+    # then a limit, not a measurement, and should be reported as unconstrained.
+    at_bound: bool = False
 
     def __iter__(self):
         yield self.n_global
@@ -30,6 +33,10 @@ class GlobalFitResult:
         yield self.rho_c
         yield self.alpha
         yield self.reduced_chi2
+
+
+N_GLOBAL_MAX = 8.0
+N_GLOBAL_BOUND_TOLERANCE = 0.01
 
 
 def _theta_power(theta: float, n_index: float) -> float:
@@ -150,7 +157,7 @@ def fit_global_polytrope(r_array: np.ndarray, rho_array: np.ndarray, Teff: float
         n_index = float(params[0])
         rho_c = float(np.exp(params[1]))
         alpha = float(np.exp(params[2]))
-        if n_index <= 0.05 or n_index > 8.0 or not np.isfinite(rho_c) or not np.isfinite(alpha):
+        if n_index <= 0.05 or n_index > N_GLOBAL_MAX or not np.isfinite(rho_c) or not np.isfinite(alpha):
             return np.full_like(rho, 1e6)
         try:
             pred = _predict_density(radius, n_index, rho_c, alpha)
@@ -184,4 +191,5 @@ def fit_global_polytrope(r_array: np.ndarray, rho_array: np.ndarray, Teff: float
         reduced_chi2=chi2,
         success=success,
         message=message,
+        at_bound=bool(n_fit >= N_GLOBAL_MAX - N_GLOBAL_BOUND_TOLERANCE),
     )

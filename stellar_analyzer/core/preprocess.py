@@ -17,12 +17,27 @@ from stellar_analyzer.core.constants import G_CGS, M_SUN_CGS, R_SUN_CGS
 from stellar_analyzer.core.data_loader import StellarModel
 
 
+HYDROSTATIC_MEDIAN_TOLERANCE = 0.05
+HYDROSTATIC_P95_TOLERANCE = 0.25
+
+
 @dataclass
 class PreprocessResult:
+    """Resampled profile plus hydrostatic checks.
+
+    ``hydrostatic_*`` describe the input model on its own (native) radial grid.
+    ``regrid_hydrostatic_*`` apply the same test to the resampled grid, so a
+    failure there means the resampling, not the stellar model, broke balance.
+    """
+
     profile: dict[str, np.ndarray]
     hydrostatic_ok: bool
     hydrostatic_max_relative_error: float
     issues: list[str] = field(default_factory=list)
+    hydrostatic_median_relative_error: float = float("nan")
+    regrid_hydrostatic_ok: bool | None = None
+    regrid_hydrostatic_median_relative_error: float = float("nan")
+    regrid_hydrostatic_max_relative_error: float = float("nan")
 
 
 def _as_profile_dict(model_or_profile: StellarModel | dict[str, Any]) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
@@ -134,32 +149,52 @@ def _integrate_mass(radius: np.ndarray, rho: np.ndarray) -> np.ndarray:
     return np.maximum.accumulate(mass)
 
 
-def check_hydrostatic_equilibrium(profile: dict[str, np.ndarray]) -> tuple[bool, float]:
-    """Check hydrostatic balance using robust interior-profile residuals."""
+def hydrostatic_pressure_residual(profile: dict[str, np.ndarray], max_radius_fraction: float = 0.98) -> dict[str, float]:
+    """Relative error of the pressure implied by hydrostatic equilibrium.
+
+    Integrates dP/dr = -G m rho / r^2 inward from the outermost point
+    (trapezoid rule on the profile's own grid) and compares the result with
+    the tabulated pressure, |P_int - P| / P, for r/R <= ``max_radius_fraction``.
+    The integral form is used instead of a pointwise finite-difference dP/dr
+    because pointwise differences are dominated by discretisation noise at
+    sharp composition and convective boundaries, and by the offset between
+    MESA's cell-centre (P, rho) and cell-face (m, r) quantities.
+    """
 
     radius = np.asarray(profile["radius"], dtype=float)
     pressure = np.asarray(profile["pressure"], dtype=float)
     rho = np.asarray(profile["rho"], dtype=float)
     mass = np.asarray(profile.get("mass_enclosed", _integrate_mass(radius, rho)), dtype=float)
+    if radius.size < 5:
+        return {"median": float("inf"), "p95": float("inf"), "max": float("inf"), "central": float("inf")}
 
-    dP_dr = np.gradient(pressure, radius, edge_order=2)
-    r_safe = np.maximum(radius, radius[1] if len(radius) > 1 else 1.0)
-    rhs = -G_CGS * mass * rho / np.maximum(r_safe**2, 1e-30)
+    gravity = G_CGS * mass * rho / np.maximum(radius**2, 1e-30)
+    segment = 0.5 * (gravity[1:] + gravity[:-1]) * np.diff(radius)
+    integrated = pressure[-1] + np.concatenate([np.cumsum(segment[::-1])[::-1], [0.0]])
+    relative = np.abs(integrated - pressure) / np.maximum(np.abs(pressure), 1e-300)
+    fraction = radius / max(float(np.nanmax(radius)), 1e-30)
+    mask = (fraction <= max_radius_fraction) & np.isfinite(relative)
+    if not mask.any():
+        return {"median": float("inf"), "p95": float("inf"), "max": float("inf"), "central": float("inf")}
+    values = relative[mask]
+    return {
+        "median": float(np.median(values)),
+        "p95": float(np.percentile(values, 95.0)),
+        "max": float(np.max(values)),
+        "central": float(relative[0]),
+    }
 
-    scale = np.maximum.reduce([np.abs(dP_dr), np.abs(rhs), np.full_like(radius, 1e-99)])
-    rel = np.abs(dP_dr - rhs) / scale
-    radius_fraction = radius / max(float(np.nanmax(radius)), 1e-30)
-    interior = (radius_fraction >= 0.01) & (radius_fraction <= 0.98) & np.isfinite(rel)
-    finite_rel = rel[interior]
-    if not finite_rel.size:
-        return False, float("inf")
 
-    median_error = float(np.nanmedian(finite_rel))
-    percentile_95 = float(np.nanpercentile(finite_rel, 95.0))
-    # A median threshold catches bulk disequilibrium while the broad p95
-    # guard still rejects profiles with large non-surface failures.
-    ok = median_error <= 0.05 and percentile_95 <= 0.25
-    return bool(ok), percentile_95
+def check_hydrostatic_equilibrium(profile: dict[str, np.ndarray]) -> tuple[bool, float]:
+    """Pass if the integrated-pressure residual is small in bulk and nowhere large.
+
+    Returns ``(ok, max_relative_error)``; ok requires median <= 5% and
+    95th percentile <= 25% of |P_int - P| / P (see :func:`hydrostatic_pressure_residual`).
+    """
+
+    residual = hydrostatic_pressure_residual(profile)
+    ok = residual["median"] <= HYDROSTATIC_MEDIAN_TOLERANCE and residual["p95"] <= HYDROSTATIC_P95_TOLERANCE
+    return bool(ok), residual["max"]
 
 
 def preprocess_profile(model_or_profile: StellarModel | dict[str, Any], n_points: int = 500) -> PreprocessResult:
@@ -198,15 +233,33 @@ def preprocess_profile(model_or_profile: StellarModel | dict[str, Any], n_points
         resampled["mass_enclosed"] = _integrate_mass(resampled["radius"], resampled["rho"])
 
     hydrostatic_ok = False
-    hydrostatic_error = float("inf")
-    if {"rho", "pressure"}.issubset(resampled):
-        hydrostatic_ok, hydrostatic_error = check_hydrostatic_equilibrium(resampled)
+    native = {"median": float("inf"), "max": float("inf")}
+    regrid = {"median": float("nan"), "max": float("nan")}
+    regrid_ok = None
+    if {"rho", "pressure"}.issubset(profile):
+        # Judge the input model on its own grid; the resampled grid is checked
+        # separately so regridding damage is not mistaken for model physics.
+        native = hydrostatic_pressure_residual(profile)
+        hydrostatic_ok = (native["median"] <= HYDROSTATIC_MEDIAN_TOLERANCE
+                          and native["p95"] <= HYDROSTATIC_P95_TOLERANCE)
         if not hydrostatic_ok:
             issues.append("Hydrostatic-equilibrium residual is elevated across the stellar interior")
+        regrid = hydrostatic_pressure_residual(resampled)
+        regrid_ok = bool(regrid["median"] <= HYDROSTATIC_MEDIAN_TOLERANCE
+                         and regrid["p95"] <= HYDROSTATIC_P95_TOLERANCE)
+        if hydrostatic_ok and not regrid_ok:
+            issues.append(
+                f"The {n_points}-point uniform radial grid does not preserve hydrostatic balance "
+                "(steep core gradients are under-resolved)"
+            )
 
     return PreprocessResult(
         profile=resampled,
-        hydrostatic_ok=hydrostatic_ok,
-        hydrostatic_max_relative_error=hydrostatic_error,
+        hydrostatic_ok=bool(hydrostatic_ok),
+        hydrostatic_max_relative_error=float(native["max"]),
         issues=issues,
+        hydrostatic_median_relative_error=float(native["median"]),
+        regrid_hydrostatic_ok=regrid_ok,
+        regrid_hydrostatic_median_relative_error=float(regrid["median"]),
+        regrid_hydrostatic_max_relative_error=float(regrid["max"]),
     )
