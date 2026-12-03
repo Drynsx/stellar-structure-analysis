@@ -103,7 +103,10 @@ with actual argparse options when adding/changing flags.
 - `validation.py` — input validation helpers.
 - `external_validation.py` — the one Phase 8 implementation (Model S +
   Kepler LEGACY, `data/reference/`). Its PSI is an operational definition,
-  not a cited formula; label it that way in any report.
+  not a cited formula; label it that way in any report. Model S defaults to
+  the full 2482-row table (`model_s_profile_full.csv`, converted from
+  `model_s_full/cptrho.l5bi.d.15c`) and is fitted on a grid matched to the
+  computed star, because n_global depends on radial sampling.
 - `evolution_stage.py` — classifies a snapshot's evolutionary stage.
 
 **Storage** (`stellar_analyzer/db/`): the one PostgreSQL module (psycopg2).

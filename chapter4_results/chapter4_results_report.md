@@ -1,6 +1,6 @@
 # Chapter 4 - Results
 
-*Generated 2026-12-03 by `scripts/build_chapter4_results.py` from commit `2399b02`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
+*Generated 2026-12-03 by `scripts/build_chapter4_results.py` from commit `b211f7a`. Every number below is read from the files in `source_data/` and `tables/`; re-run the script after regenerating the evidence package instead of editing numbers by hand.*
 
 ## 4.0 Data actually analysed
 
@@ -357,7 +357,7 @@ Table 4.13 - Held-out loss per star, mean and sd over 3 seeds (`tables/t4_14b_at
 
 Following Chapter 3, the computed results were compared with the Standard Solar Model and with asteroseismic benchmark stars using `stellar_analyzer.core.external_validation` (Table 4.14).
 
-* **Model S** vs the 1.0 Msun MESA-Web snapshot at 4.60 Gyr: delta_n = +0.616 (n_global 3.08 vs 2.47 for Model S with the same fitter); density-profile RMS 4.7%; PSI = 0.979; central-pressure error 2.2%. The density profiles agree closely (Figure 4.9) but delta_n exceeds the 0.25 consistency threshold, so the check is reported as **not consistent**. Part of the index difference likely comes from fitting n to the coarse 34-point Model S sample versus the 500-point MESA grid; this is a limitation of the bundled reference, not a fixed result.
+* **Model S** vs the 1.0 Msun MESA-Web snapshot at 4.60 Gyr: delta_n = -0.013 (n_global 3.08 vs 3.10 for Model S with the same fitter); density-profile RMS 2.9%; PSI = 0.987; central-pressure error 2.2%; consistency threshold 0.25, result **consistent**. The reference is the full 2482-row Model S table, and Model S is fitted on the same kind of grid as the MESA star (500 points uniform in r/R (matches the computed profile)). Fitted on its own native grid instead, Model S gives n = 1.27; the n_global of a profile depends on its radial sampling (Section 4.1.3), so only matched-grid values are compared. An earlier version fitted Model S on a sparse 34-row subset at its native sampling and reported a spurious delta_n of about +0.6.
 * **Kepler LEGACY** (Silva Aguirre et al. 2017): 2 of 4 benchmark stars consistent; mean |fractional mass offset| 5.7%, mean combined mass/age RMS 9.8%. The catalogue has no internal profiles, so this is a fundamental-parameter check (mass, age) against the nearest-mass track (1.5 Msun) at the nearest age, limited by the coarse age sampling of that track.
 * **PSI status:** operational definition, not from a cited formula: PSI = 1 / (1 + RMS of log10(predicted/reference)) for Model S, and 1 / (1 + RMS of the fractional mass/age offsets) for Kepler LEGACY. Chapter 3 names PSI but gives no formula; replace this if the thesis adopts a sourced definition.
 
@@ -369,7 +369,7 @@ Table 4.14 - External validation (`tables/t4_15_external_validation.csv`)
 
 | benchmark_id | computed_track | computed_profile_number | computed_age_gyr | delta_n | rms | psi | central_value_error | consistent |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Model S | MESA-Web_Job_03242664908 | 8 | 4.60 | 0.616 | 0.047 | 0.979 | 0.022 | False |
+| Model S | MESA-Web_Job_03242664908 | 8 | 4.60 | -0.013 | 0.029 | 0.987 | 0.022 | True |
 | KIC 2837475 | MESA-Web_Job_08042672992 | 9 | 1.42 | 0.056 | 0.086 | 0.921 | -0.108 | False |
 | KIC 9206432 | MESA-Web_Job_08042672992 | 9 | 1.42 | 0.006 | 0.072 | 0.933 | -0.102 | True |
 | KIC 11081729 | MESA-Web_Job_08042672992 | 10 | 2.20 | 0.087 | 0.091 | 0.916 | 0.096 | True |
@@ -394,7 +394,7 @@ For Kepler rows, delta_n is the fractional mass offset and central_value_error t
 5. **Anomalies** are all evolved giants where the driver model over-predicts the deviation; no candidate with unexplained physics was found in this sample.
 6. **PINN generalisation** to an unseen star is worse than the random-split test loss suggests for 5 of 9 stars (Section 4.4.2); under-sampled stars (0.8 Msun: 9; 1 Msun: 8 snapshots) give noisy estimates; these stars also have a training loss above the median star when their snapshots are in training.
 7. **PSI** is an operational definition, not a formula from the literature.
-8. **Model S reference** is a 34-point sample; delta_n vs Model S exceeds the consistency threshold.
+8. **Model S comparison** covers one solar-age snapshot; delta_n = -0.013 on matched grids, but the absolute n_global of both depends on the radial grid (Section 4.1.3).
 9. **PostgreSQL storage** is implemented and unit-tested, but its integration tests have not yet run against a live database.
 
 ## Files in this folder

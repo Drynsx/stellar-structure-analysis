@@ -41,13 +41,18 @@ def test_validate_against_ssm_matches_itself_almost_perfectly():
     """Fitting the SSM profile against itself must show near-zero Delta n/RMS and PSI near 1."""
 
     ssm = load_ssm_profile()
-    ssm_fit = fit_global_polytrope(ssm["r_over_r"], ssm["rho"], 5778.0)
+    # A computed star is fitted on a uniform r/R grid, and Model S is fitted on
+    # the same kind of grid, so the self-comparison uses that grid too.
+    grid = np.linspace(ssm["r_over_r"].min(), ssm["r_over_r"].max(), 500)
+    rho = np.interp(grid, ssm["r_over_r"], ssm["rho"])
+    pressure = np.interp(grid, ssm["r_over_r"], ssm["pressure"])
+    ssm_fit = fit_global_polytrope(grid, rho, 5778.0)
 
     result = validate_against_ssm(
-        r_over_r=ssm["r_over_r"],
-        rho=ssm["rho"],
+        r_over_r=grid,
+        rho=rho,
         n_global_computed=ssm_fit.n_global,
-        pressure=ssm["pressure"],
+        pressure=pressure,
     )
 
     assert result.reference == "model_s"
@@ -114,3 +119,19 @@ def test_validate_pipeline_result_shape():
     assert set(report) == {"model_s", "kepler_legacy"}
     assert "delta_n" in report["model_s"]
     assert "delta_n" in report["kepler_legacy"]
+
+
+def test_full_and_sparse_model_s_agree_on_the_matched_grid():
+    """The 34-row subset and the full 2482-row file give the same n on a uniform grid."""
+
+    from pathlib import Path
+
+    reference = Path(__file__).parents[1] / "data" / "reference"
+    sparse = load_ssm_profile(reference / "model_s_profile.csv")
+    full = load_ssm_profile(reference / "model_s_profile_full.csv")
+    assert len(full["r_over_r"]) == 2482
+    values = []
+    for ssm in (sparse, full):
+        grid = np.linspace(ssm["r_over_r"].min(), ssm["r_over_r"].max(), 500)
+        values.append(fit_global_polytrope(grid, np.interp(grid, ssm["r_over_r"], ssm["rho"]), 5778.0).n_global)
+    assert abs(values[0] - values[1]) < 0.1

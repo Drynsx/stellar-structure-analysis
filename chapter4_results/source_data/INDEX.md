@@ -32,7 +32,7 @@ Copies of the evidence files the Chapter 4 numbers are read from.
 | `per_star_random_split_results.json` | `outputs/per_star_random_split/results.json` | Per-star loss on the random split (multi-seed) |
 | `attention_heads_comparison_dedup_12track_results.json` | `outputs/attention_heads_comparison_dedup_12track/results.json` | Attention-head comparison raw results |
 | `mesa_web_jobs_manifest.csv` | `data/raw/mesa_web_jobs_manifest.csv` | MESA-Web jobs, masses, duplicates |
-| `model_s_profile.csv` | `data/reference/model_s_profile.csv` | Model S reference sample |
+| `model_s_profile_full.csv` | `data/reference/model_s_profile_full.csv` | Model S reference (full 2482-row table) |
 | `kepler_legacy_sample.csv` | `data/reference/kepler_legacy_sample.csv` | Kepler LEGACY reference sample |
 | `pinn_training.json` | `configs/pinn_training.json` | PINN training configuration |
 | `README.md` | `models/README.md` | Checkpoint description |

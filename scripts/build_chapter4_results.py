@@ -453,14 +453,14 @@ def build_figures(d: dict) -> dict[str, str]:
     # 4.9 Model S vs MESA 1 Msun density profile
     ext = d["external"]["model_s"]
     solar_id = f.loc[(f["track_id"] == ext["computed_track"]) & (f["profile_number"] == ext["computed_profile_number"]), "star_id"]
-    model_s = pd.read_csv(ROOT / "data" / "reference" / "model_s_profile.csv", comment="#")
+    model_s = pd.read_csv(ROOT / "data" / "reference" / "model_s_profile_full.csv", comment="#")
     if len(solar_id):
         mesa = pd.read_csv(P1 / "profiles" / f"{solar_id.iloc[0]}.csv")
         fig, ax = plt.subplots(figsize=(7.0, 3.8))
         ax.plot(mesa["radius_fraction"], np.log10(mesa["density_g_cm3"]), color=SLOTS[0],
                 label=f"MESA-Web 1.0 Msun, {ext['computed_age_gyr']:.2f} Gyr")
-        ax.plot(model_s["r_over_r"], np.log10(model_s["rho_g_cm3"]), "o", ms=4, color=SLOTS[1],
-                markeredgecolor="white", label="Model S (Christensen-Dalsgaard et al. 1996)")
+        ax.plot(model_s["r_over_r"], np.log10(model_s["rho_g_cm3"]), color=SLOTS[1], lw=1.2, ls="--",
+                label="Model S (Christensen-Dalsgaard et al. 1996)")
         ax.set_xlabel("r / R")
         ax.set_ylabel("log10 density (g cm^-3)")
         ax.set_title("External validation: density profile vs Model S")
@@ -991,7 +991,6 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
 
     # ---- 4.5
     ms = ext["model_s"]
-    model_s_points = len(pd.read_csv(ROOT / "data" / "reference" / "model_s_profile.csv", comment="#"))
     kl = ext["kepler_legacy"]
     w("## 4.5 External validation")
     w("")
@@ -1001,10 +1000,13 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w(f"* **Model S** vs the 1.0 Msun MESA-Web snapshot at {ms['computed_age_gyr']:.2f} Gyr: "
       f"delta_n = {ms['delta_n']:+.3f} (n_global {ms['reference_n_global'] + ms['delta_n']:.2f} vs "
       f"{ms['reference_n_global']:.2f} for Model S with the same fitter); density-profile RMS {_pct(ms['rms'])}; "
-      f"PSI = {ms['psi']:.3f}; central-pressure error {_pct(ms['central_value_error'])}. The density profiles agree "
-      f"closely (Figure 4.9) but delta_n exceeds the {ms['consistency_threshold']:g} consistency threshold, so the check is reported as "
-      f"**not consistent**. Part of the index difference likely comes from fitting n to the coarse {model_s_points}-point "
-      f"Model S sample versus the {_grid_points(f)}-point MESA grid; this is a limitation of the bundled reference, not a fixed result.")
+      f"PSI = {ms['psi']:.3f}; central-pressure error {_pct(ms['central_value_error'])}; consistency threshold "
+      f"{ms['consistency_threshold']:g}, result **{'consistent' if ms['consistent'] else 'not consistent'}**. The reference is "
+      f"the full {ms['reference_rows']}-row Model S table, and Model S is fitted on the same kind of grid as the MESA star "
+      f"({ms['reference_fit_grid']}). Fitted on its own native grid instead, Model S gives n = "
+      f"{ms['reference_n_global_native_grid']:.2f}; the n_global of a profile depends on its radial sampling "
+      "(Section 4.1.3), so only matched-grid values are compared. An earlier version fitted Model S on a sparse "
+      "34-row subset at its native sampling and reported a spurious delta_n of about +0.6.")
     w(f"* **Kepler LEGACY** (Silva Aguirre et al. 2017): {kl['consistent']} of {kl['stars']} benchmark stars "
       f"consistent; mean |fractional mass offset| {_pct(kl['mean_abs_mass_offset'])}, mean combined mass/age RMS "
       f"{_pct(kl['mean_rms'])}. The catalogue has no internal profiles, so this is a fundamental-parameter check "
@@ -1075,8 +1077,8 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     else:
         w("6. **PINN generalisation** to unseen stars has not been evaluated (no leave-one-track-out results).")
     w("7. **PSI** is an operational definition, not a formula from the literature.")
-    w(f"8. **Model S reference** is a {model_s_points}-point sample; delta_n vs Model S exceeds the consistency "
-      "threshold.")
+    w(f"8. **Model S comparison** covers one solar-age snapshot; delta_n = {ms['delta_n']:+.3f} on matched grids, but "
+      "the absolute n_global of both depends on the radial grid (Section 4.1.3).")
     w("9. **PostgreSQL storage** is implemented and unit-tested, but its integration tests have not yet run against a "
       "live database.")
     w("")
@@ -1117,7 +1119,7 @@ SOURCE_FILES = [
     (ROOT / "outputs" / "per_star_random_split" / "results.json", "Per-star loss on the random split (multi-seed)"),
     (ROOT / "outputs" / "attention_heads_comparison_dedup_12track" / "results.json", "Attention-head comparison raw results"),
     (ROOT / "data" / "raw" / "mesa_web_jobs_manifest.csv", "MESA-Web jobs, masses, duplicates"),
-    (ROOT / "data" / "reference" / "model_s_profile.csv", "Model S reference sample"),
+    (ROOT / "data" / "reference" / "model_s_profile_full.csv", "Model S reference (full 2482-row table)"),
     (ROOT / "data" / "reference" / "kepler_legacy_sample.csv", "Kepler LEGACY reference sample"),
     (ROOT / "configs" / "pinn_training.json", "PINN training configuration"),
     (ROOT / "models" / "README.md", "Checkpoint description"),

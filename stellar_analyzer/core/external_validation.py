@@ -36,7 +36,10 @@ import pandas as pd
 
 from stellar_analyzer.core.global_fit import GlobalFitResult, fit_global_polytrope
 
-DEFAULT_MODEL_S_PATH = Path(__file__).resolve().parents[2] / "data" / "reference" / "model_s_profile.csv"
+# Full-resolution Model S (all 2482 rows of cptrho.l5bi.d.15c). The sparse
+# 34-row model_s_profile.csv is kept for reference and gives the same Delta n
+# when fitted on the matched grid below.
+DEFAULT_MODEL_S_PATH = Path(__file__).resolve().parents[2] / "data" / "reference" / "model_s_profile_full.csv"
 DEFAULT_KEPLER_LEGACY_PATH = Path(__file__).resolve().parents[2] / "data" / "reference" / "kepler_legacy_sample.csv"
 SUN_TEFF_K = 5778.0
 
@@ -168,10 +171,20 @@ def validate_against_ssm(
     the polytropic index obtained by running the project's own
     :func:`fit_global_polytrope` on the SSM profile, so Δn uses the same
     fitting procedure on both sides of the comparison.
+
+    The fitted n depends on how the radius is sampled (every grid point has
+    equal weight), so the SSM is fitted on the same kind of grid as the
+    computed star: ``len(r_over_r)`` points uniform in r/R over the SSM's own
+    range. Fitting the SSM on its native grid instead compares two different
+    weightings and produced a spurious Δn; that value is kept in
+    ``details["ssm_n_global_native_grid"]``.
     """
 
     ssm = load_ssm_profile(ssm_path)
-    ssm_fit = fit_global_polytrope(ssm["r_over_r"], ssm["rho"], SUN_TEFF_K)
+    fit_points = max(len(np.asarray(r_over_r)), 12)
+    fit_grid = np.linspace(float(ssm["r_over_r"].min()), float(ssm["r_over_r"].max()), fit_points)
+    ssm_fit = fit_global_polytrope(fit_grid, np.interp(fit_grid, ssm["r_over_r"], ssm["rho"]), SUN_TEFF_K)
+    ssm_native_fit = fit_global_polytrope(ssm["r_over_r"], ssm["rho"], SUN_TEFF_K)
 
     r_over_r = np.asarray(r_over_r, dtype=float)
     rho = np.asarray(rho, dtype=float)
@@ -207,6 +220,9 @@ def validate_against_ssm(
         consistent=consistent,
         details={
             "ssm_n_global": ssm_fit.n_global,
+            "ssm_n_global_native_grid": ssm_native_fit.n_global,
+            "ssm_fit_grid": f"{fit_points} points uniform in r/R (matches the computed profile)",
+            "ssm_rows": int(len(ssm["r_over_r"])),
             "ssm_reduced_chi2": ssm_fit.reduced_chi2,
             "overlap_r_over_r": [lo, hi],
             "consistency_threshold": consistency_threshold,

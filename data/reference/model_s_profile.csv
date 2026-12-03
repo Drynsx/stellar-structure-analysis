@@ -6,9 +6,9 @@
 # This file is a sparse 34-row subset of the 2482-row published radial
 # grid (each row copied unchanged from the source file), spanning the center (r/R=0) to just above the photosphere
 # (r/R=1.0007). It is sufficient for external-validation scoring against
-# the polytropic fits in this project; for higher-resolution comparisons,
-# download the full file from the URL above and point
-# external_validation.load_ssm_profile() at it instead.
+# the polytropic fits in this project. Since 2026-12-03 the default
+# reference is the full table, model_s_profile_full.csv (all 2482 rows);
+# this subset is kept for provenance and gives the same n on a matched grid.
 # Verified 2026-12-02 against a fresh download of cptrho.l5bi.d.15c: all 34
 # rows match a source row exactly in every column. The r/R = 0.2005158 row
 # previously carried Gamma_1 and T from the next row inward (r/R = 0.1996552);

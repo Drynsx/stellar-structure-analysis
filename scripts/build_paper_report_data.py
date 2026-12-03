@@ -591,6 +591,9 @@ def _external_validation(jobs: list[Path], validation_dir: Path) -> dict:
         "metric_meaning": "delta_n = n_global(MESA) - n_global(Model S, same fitter); rms = fractional RMS of "
                           "rho(r/R); central_value_error = relative central-pressure error",
         "reference_n_global": model_s["details"]["ssm_n_global"],
+        "reference_n_global_native_grid": model_s["details"]["ssm_n_global_native_grid"],
+        "reference_fit_grid": model_s["details"]["ssm_fit_grid"],
+        "reference_rows": model_s["details"]["ssm_rows"],
     })
 
     for star in load_kepler_legacy_sample().itertuples(index=False):
@@ -621,7 +624,8 @@ def _external_validation(jobs: list[Path], validation_dir: Path) -> dict:
         "psi_status": PSI_STATUS,
         "model_s": {key: rows[0][key] for key in ("computed_track", "computed_profile_number", "computed_age_gyr",
                                                     "delta_n", "rms", "psi", "central_value_error", "consistent",
-                                                    "reference_n_global")}
+                                                    "reference_n_global", "reference_n_global_native_grid",
+                                                    "reference_fit_grid", "reference_rows")}
         | {"consistency_threshold": model_s["details"]["consistency_threshold"]},
         "kepler_legacy": {
             "stars": len(kepler_rows),

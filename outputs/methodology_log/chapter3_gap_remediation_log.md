@@ -460,3 +460,22 @@ Not done:
 - Model S full-resolution file: needs a download from the source site, so the author's OK is required.
 - Dropping the 2026-11-27 stash: blocked by the session's permission classifier, left for the author. A patch copy is
   in the session scratchpad.
+
+### Model S at full resolution (same session, author approved the download)
+- Downloaded `cptrho.l5bi.d.15c` (Christensen-Dalsgaard et al. 1996) from
+  https://users-phys.au.dk/~jcd/solar_models/ on 2026-12-03: 193,762 bytes, 2482 rows, sha256
+  65ecb920ed81b6b41f733cb8ab6f8c30941f7c743b0b6fec831de30e9a7322cc. Kept unchanged in
+  `data/reference/model_s_full/` and converted row-for-row to `data/reference/model_s_profile_full.csv`.
+  All 34 rows of the bundled subset match the full file exactly.
+- Finding: the earlier delta_n = +0.62 ("not consistent") came from fitting the two sides on different grids,
+  not from the 34-row sampling. MESA 1 Msun at 4.6 Gyr: n = 3.085 on the 500-point uniform grid, 1.273 on its
+  native grid. Model S: 3.071 (34 rows) and 3.098 (full) on a 500-point uniform grid, 2.469 (34 rows) and 1.273 (full)
+  on their native grids.
+- Change (`core/external_validation.py`): Model S defaults to the full table and is fitted on a grid matched to the
+  computed star (same point count, uniform in r/R). The native-grid value is kept in
+  `details["ssm_n_global_native_grid"]`, and `external_validation.csv` and the summary gain `reference_n_global_native_grid`,
+  `reference_fit_grid` and `reference_rows`.
+- Result: delta_n = -0.013, density RMS 2.9% (was 4.7%), PSI 0.987, central-pressure error 2.2%, **consistent**
+  (threshold 0.25). Chapter 4 Section 4.5, Figure 4.9 (now the full profile) and limitation 8 regenerated.
+- Tests: self-match test now uses the matched grid; a new test checks that the sparse and full files agree on it.
+  108 passed, 5 skipped.
