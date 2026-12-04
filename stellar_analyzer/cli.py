@@ -28,21 +28,28 @@ from stellar_analyzer.visualization import PLOT_FIELDS, PLOT_MAX_HEIGHT, PLOT_MA
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_JOB = ROOT / "data" / "raw" / "MESA-Web_Job_03242664908"
 DEFAULT_DATASET = ROOT / "data" / "processed" / "pinn_dataset.npz"
+# The bundled job's Sun-like snapshot at 4.6 Gyr: what `analyze` and `plot FIELD` use when given no input.
+DEFAULT_PROFILE = 8
 PROFILE_EXTENSIONS = {".data", ".profile", ".txt", ".csv"}
 
 
 COMMAND_GUIDES = {
+    "demo": {
+        "rows": [("(nothing)", "no options: it runs profiles, analyze and screen on the bundled star")],
+        "examples": [".\\stellar demo"],
+    },
     "profiles": {
         "rows": [("--job", "MESA-Web job folder; leave blank for bundled example data"), ("--json", "print the snapshot list as JSON")],
         "examples": [".\\stellar profiles", ".\\stellar profiles --job data\\raw\\MESA-Web_1.0M"],
     },
     "analyze": {
         "rows": [("star", "type mass, effective temperature, metallicity, and age"), ("mesa", "choose a MESA-Web job and profile number"), ("profile", "give one uploaded MESA/MIST/BaSTI radial-profile file")],
-        "examples": [".\\stellar analyze mesa --profile 8", ".\\stellar analyze star --mass 1 --teff 5778 --age 4.6", ".\\stellar analyze profile data\\uploads\\mist\\profile1.data"],
+        "examples": [".\\stellar analyze", ".\\stellar analyze mesa --profile 8",
+                     ".\\stellar analyze star --mass 1 --teff 5778 --age 4.6", ".\\stellar analyze profile data\\uploads\\mist\\profile1.data"],
     },
     "screen": {
         "rows": [("catalog", "CSV upload with name,mass,teff,metallicity,age columns"), ("mesa", "screen all or selected snapshots in a MESA-Web job"), ("profile", "screen one or more uploaded profile files"), ("folder", "screen every supported profile file inside a folder")],
-        "examples": [".\\stellar screen catalog stars.csv --output outputs\\anomaly_array.json", ".\\stellar screen folder data\\uploads\\mist --format csv --output outputs\\mist_anomalies.csv"],
+        "examples": [".\\stellar screen", ".\\stellar screen catalog stars.csv --output outputs\\anomaly_array.json",".\\stellar screen folder data\\uploads\\mist --format csv --output outputs\\mist_anomalies.csv"],
     },
     "plot": {
         "rows": [("field", "density, pressure, temperature, or local-n"), ("--profile", "MESA profile number to plot"), ("--save", "optional PNG export path")],
@@ -150,7 +157,9 @@ def _run_command_guide(command: str) -> None:
     command_header(command, "Guided command builder")
     console.print(Panel("Answer each field, or press Enter to accept the suggested value.",
                         title="[label] Guided setup [/label]", title_align="left", border_style="grey35"))
-    if command == "profiles":
+    if command == "demo":
+        argv = ["demo"]
+    elif command == "profiles":
         argv = ["profiles", "--job", _ask("MESA-Web job folder", default=str(DEFAULT_JOB))]
     elif command == "analyze":
         source = _ask("What kind of input", default="mesa", choices=("mesa", "star", "profile"))
@@ -299,13 +308,25 @@ def _maybe_show_guide(args, command: str) -> bool:
     return False
 
 
+def _full_path(path: str | Path) -> str:
+    """The absolute path of a file a command wrote, so the user can find it from anywhere."""
+
+    return str(Path(path).resolve())
+
+
+def _note(message: str) -> None:
+    """A one-line muted note, e.g. that a default input was used. Never used in JSON/CSV output."""
+
+    console.print(f"Note: {message}", style="muted", markup=False, highlight=False, soft_wrap=True)
+
+
 def _write_json(value: object, output: str | None = None) -> None:
     text = json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False)
     if output:
         path = Path(output)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text + "\n", encoding="utf-8")
-        print(f"Wrote {path}")
+        print(f"Wrote {_full_path(path)}")
     else:
         print(text)
 
@@ -370,7 +391,7 @@ def _write_records(records: list[dict], output: Path | None, output_format: str)
         if output:
             output.parent.mkdir(parents=True, exist_ok=True)
             frame.to_csv(output, index=False)
-            success(f"Wrote {len(records)} anomaly-screening rows -> {output}")
+            success(f"Wrote {len(records)} anomaly-screening rows -> {_full_path(output)}")
         else:
             print(frame.to_csv(index=False))
         return
@@ -388,9 +409,31 @@ def _run_profiles(args) -> None:
     show_profiles(snapshots)
 
 
+def _use_bundled_star(args, **values) -> None:
+    """Fill in what `stellar analyze` / `stellar screen` typed with no input leave unset (mesa source,
+    bundled job, human output). Only called when no source was given, so explicit input never changes."""
+
+    defaults = {"source": "mesa", "job": DEFAULT_JOB, "profile": None, "output": None, "json": False,
+                "full": False, "format": None, "terminal": False}
+    for name, value in {**defaults, **values}.items():
+        setattr(args, name, value)
+
+
+def _show_meaning(args, text: str) -> None:
+    """The "What does this mean?" lines after a human-readable analyze/screen result, unless --quiet."""
+
+    if not getattr(args, "quiet", False):
+        print()
+        print(text)
+
+
 def _run_analyze(args) -> None:
     if _maybe_show_guide(args, "analyze"):
         return
+    if args.source is None:
+        _use_bundled_star(args, profile=DEFAULT_PROFILE)
+        _note(f"no input given, so this measures the bundled example star: MESA profile {DEFAULT_PROFILE}, "
+              f"a Sun-like star at 4.6 billion years. Same as:  .\\stellar analyze mesa --profile {DEFAULT_PROFILE}")
     if args.source == "star":
         result = analyze_star({"name": args.name, "mass": args.mass, "teff": args.teff,
                                "metallicity": args.metallicity, "age": args.age})
@@ -408,6 +451,8 @@ def _run_analyze(args) -> None:
         show_analysis(result)
         if art_enabled(args):
             print(cli_art.analysis_card(result))
+        _show_meaning(args, cli_art.analysis_meaning(result))
+        if art_enabled(args):
             print(cli_art.next_step(*_analyze_next_step(args, result)))
 
 
@@ -436,6 +481,10 @@ def _run_plot(args) -> None:
 
     if args.save_only and not args.save:
         raise ValueError("--save-only requires --save PATH")
+    if args.profile is None and Path(args.job).resolve() == DEFAULT_JOB.resolve():
+        # Only for the bundled job: with --job, no --profile still means that job's last snapshot.
+        args.profile = DEFAULT_PROFILE
+        _note(f"no --profile given, so this plots profile {DEFAULT_PROFILE} (the Sun today).")
     result = analyze_mesa_job(args.job, args.profile)
     if args.terminal and not args.save_only:
         terminal_plot(result, args.field, args.width, args.height)
@@ -455,12 +504,16 @@ def _run_batch(args) -> None:
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     result.to_csv(output, index=False)
-    success(f"Analyzed {len(result)} stars -> {output}")
+    success(f"Analyzed {len(result)} stars -> {_full_path(output)}")
 
 
 def _run_screen(args) -> None:
     if _maybe_show_guide(args, "screen"):
         return
+    if args.source is None:
+        _use_bundled_star(args)
+        _note("no input given, so this checks every snapshot of the bundled example star. "
+              "Same as:  .\\stellar screen mesa")
     records: list[dict] = []
     if args.source == "catalog":
         frame = pd.read_csv(args.input)
@@ -482,14 +535,7 @@ def _run_screen(args) -> None:
                 records.append(_screening_record(name, result))
                 progress.update(len(records), f"star: {name}")
     elif args.source == "mesa":
-        snapshots = list_mesa_profiles(args.job)
-        selected = [item for item in snapshots if args.profile is None or int(item["profile_number"]) in args.profile]
-        with Progress("Screening stars", len(selected), args=args) as progress:
-            for item in selected:
-                profile_number = int(item["profile_number"])
-                result = analyze_mesa_job(args.job, profile_number)
-                records.append(_screening_record(f"profile_{profile_number}", result))
-                progress.update(len(records), f"star: profile{profile_number}.data")
+        records = _screen_mesa_records(args.job, args.profile, args)
     else:
         paths = getattr(args, "path", [])
         if args.source == "folder":
@@ -513,6 +559,7 @@ def _run_screen(args) -> None:
         _write_records(records, args.output, args.format or "json")
         return
     _print_screen_summary(args, records)
+    _show_meaning(args, cli_art.screen_meaning(records))
     from stellar_analyzer.visualization import show_screen_window
     try:
         show_screen_window(records)
@@ -521,6 +568,66 @@ def _run_screen(args) -> None:
             traceback.print_exc()
         print(f"\nThe desktop table could not open ({type(exc).__name__}); the results are above.")
         print(f"To save them:  .\\stellar screen {args.source} ... --format csv --output results.csv")
+
+
+def _screen_mesa_records(job: Path, profiles: list[int] | None, args) -> list[dict]:
+    """Screening records for the snapshots of one MESA-Web job (all of them when profiles is None)."""
+
+    snapshots = list_mesa_profiles(job)
+    selected = [item for item in snapshots if profiles is None or int(item["profile_number"]) in profiles]
+    records: list[dict] = []
+    with Progress("Screening stars", len(selected), args=args) as progress:
+        for item in selected:
+            profile_number = int(item["profile_number"])
+            result = analyze_mesa_job(job, profile_number)
+            records.append(_screening_record(f"profile_{profile_number}", result))
+            progress.update(len(records), f"star: profile{profile_number}.data")
+    return records
+
+
+DEMO_STEPS = (
+    ("profiles", "A computer simulation (MESA) followed a Sun-like star through its life and saved "
+                 "snapshots of its insides, called profiles."),
+    ("analyze", f"We measure today's Sun (profile {DEFAULT_PROFILE}): its polytropic index n says how "
+                "squeezable its gas is, and the verdict says whether known physics explains it."),
+    ("screen", "We repeat that check for every snapshot and flag any whose delta_global, the part "
+               f"known physics can't explain, is above {ANOMALY_THRESHOLD:g} or below -{ANOMALY_THRESHOLD:g}."),
+)
+
+
+def _demo_step(number: int, command: str, sentence: str) -> None:
+    console.print()
+    console.print(f"Step {number} of {len(DEMO_STEPS)}: {command}", style="accent_bold", markup=False)
+    console.print(sentence, markup=False, highlight=False)
+    console.print()
+
+
+def _run_demo(args) -> None:
+    """profiles -> analyze -> screen on the bundled job, one plain sentence per step."""
+
+    console.print("Stellar Structure Analyzer demo: three steps on the bundled example star.",
+                  style="bold", markup=False)
+    _demo_step(1, *DEMO_STEPS[0])
+    show_profiles(list_mesa_profiles(DEFAULT_JOB))
+    _note("try it yourself:  .\\stellar profiles")
+
+    _demo_step(2, *DEMO_STEPS[1])
+    result = analyze_mesa_job(DEFAULT_JOB, DEFAULT_PROFILE)
+    show_analysis(result)
+    if art_enabled(args):
+        print(cli_art.analysis_card(result))
+    _show_meaning(args, cli_art.analysis_meaning(result))
+    _note("try it yourself:  .\\stellar analyze")
+
+    _demo_step(3, *DEMO_STEPS[2])
+    records = _screen_mesa_records(DEFAULT_JOB, None, args)
+    _print_screen_summary(args, records)
+    _show_meaning(args, cli_art.screen_meaning(records))
+    _note("try it yourself:  .\\stellar screen")
+
+    console.print()
+    console.print("Demo done. Next, see the star's insides as a graph:  .\\stellar plot density",
+                  markup=False, highlight=False)
 
 
 def _print_screen_summary(args, records: list[dict]) -> None:
@@ -574,6 +681,7 @@ def _run_prepare(args) -> None:
             summary = prepare_mesa_datasets(jobs, args.output or DEFAULT_DATASET, args.points, args.min_samples,
                                             progress=progress.callback)
     _write_json(summary)
+    print(f"Wrote {_full_path(summary['output'])}", file=sys.stderr)  # stderr: stdout stays pure JSON
 
 
 def _training_config(args):
@@ -600,7 +708,9 @@ def _run_train(args) -> None:
     from stellar_analyzer.ml.pinn_model import load_training_dataset, train_pinn
 
     config = _training_config(args)
-    _write_json(train_pinn(load_training_dataset(args.data), config=config))
+    summary = train_pinn(load_training_dataset(args.data), config=config)
+    _write_json(summary)
+    print(f"Wrote {_full_path(summary['weights'])}", file=sys.stderr)  # stderr: stdout stays pure JSON
 
 
 def _run_dataset_info(args) -> None:
@@ -719,7 +829,7 @@ class StellarArgumentParser(argparse.ArgumentParser):
         value = match["value"].strip("'")
         choices = [item.strip().strip("'") for item in match["choices"].split(",")]
         close = difflib.get_close_matches(value, choices, n=1, cutoff=0.5)
-        noun = "command" if match["arg"] in {"command", "source"} else f"value for {match['arg']}"
+        noun = "command" if match["arg"] in {"command", "<command>", "source"} else f"value for {match['arg']}"
         hint = f"Did you mean:  .\\{self.prog} {close[0]}" if close else f"Choices: {', '.join(choices)}"
         notice = cli_art.error_notice(f"Unknown {noun}: {value}", hint, f"See every option:  .\\{self.prog} --help",
                                       plain=_plain_notices(_active_argv))
@@ -761,174 +871,516 @@ def _report_error(exc: BaseException, argv: list[str]) -> None:
         traceback.print_exception(exc)
 
 
+class _HelpFormatter(argparse.RawDescriptionHelpFormatter):
+    """Keeps the line breaks of descriptions and epilogs, so each example stays one copy-paste line."""
+
+    def __init__(self, prog: str) -> None:
+        super().__init__(prog, max_help_position=26)
+
+
+# `stellar --help` lists the commands in these two groups, in this order. Each summary says what the
+# user gets; every command's own --help starts with "<command>: <summary>." and ends with one example.
+START_HERE = {
+    "demo": "watch the program work on the example star, step by step",
+    "profiles": "see the example star snapshots you can analyze",
+    "analyze": "measure one star: its polytropic index n and a verdict",
+    "screen": "check many stars and list any that look unusual",
+    "plot": "draw a graph of one star's insides, centre to surface",
+    "guide": "answer questions one at a time; it builds the command",
+    "help": "get short cards with examples, e.g.  .\\stellar help star",
+}
+ADVANCED = {
+    "batch": "get a fast results table for a big CSV of stars",
+    "uncertainty": "find out how sure the polytropic index n is",
+    "validate-external": "compare results with the Sun's model and real stars",
+    "prepare-pinn": "turn MESA stars into a training file for the PINN",
+    "train-pinn": "teach the PINN from a training file",
+    "validate-pinn": "check the trained PINN against the full calculation",
+    "predict": "ask the trained PINN about a star you describe",
+    "dataset-info": "see what is inside a PINN training file",
+}
+COMMAND_SUMMARIES = {**START_HERE, **ADVANCED}
+
+_LIMIT = f"{ANOMALY_THRESHOLD:g}"
+GLOSSARY = f"""\
+Words you will see:
+  profile     one snapshot of a star's insides: density, pressure and
+              temperature listed layer by layer, centre to surface
+  MESA        free software astronomers use to simulate a star's life;
+              MESA-Web runs it online; one "job" = one simulated star
+  MIST        a published library of ready-made MESA star models
+  polytropic index n
+              one number for how squeezable a star's gas is: small n =
+              stiff, large n = soft (the Sun is close to 3)
+  delta_global
+              what is left of n after five known physical effects are
+              taken away; above {_LIMIT} or below -{_LIMIT} = unusual star (anomaly)
+  PINN        physics-informed neural network: a machine-learning model
+              trained to obey the equations of a star
+  bootstrap   re-fitting many reshuffled copies of the data to see how
+              much the answer wobbles (its uncertainty)"""
+
+# Jargon is explained again inside each command that uses it, so every --help screen reads on its own.
+# Help strings go through %-formatting: write a literal percent sign as %%.
+EXAMPLE_PROFILE = r"data\raw\MESA-Web_Job_03242664908\profile8.data"
+JOB_HELP = "MESA-Web job folder, i.e. one simulated star (default: the bundled Sun-like star)"
+PROFILE_NUMBER_HELP = "snapshot number from  .\\stellar profiles  (default: the last one; 8 = the Sun today)"
+GUIDE_FLAG_HELP = "ask questions one at a time and build this command for you"
+QUIET_HELP = "hide the 'What does this mean?' lines under the result"
+POINTS_HELP = "layers the star is resampled onto, evenly spaced centre to surface (default: %(default)s)"
+STAR_FLAG_HELP = {
+    "mass": "mass compared with the Sun: Sun = 1 (allowed 0.08 to 80)",
+    "teff": "surface temperature in kelvin, called Teff: Sun = 5778 (allowed 1500 to 60000)",
+    "metallicity": "share of elements heavier than helium, written [Fe/H]: 0 = like the Sun, "
+                   "-1 = ten times less (allowed -4 to 1; default: 0)",
+    "age": "age in billions of years (Gyr): Sun = 4.6 (allowed 0 to 14)",
+}
+VERDICT_TEXT = (
+    "delta_global: what is left of n after five known physical effects\n"
+    "(radiation, composition, convection, nuclear burning, degeneracy)\n"
+    f"are taken away. Above {_LIMIT} or below -{_LIMIT} = ANOMALY (unusual star);\n"
+    "anything else = NORMAL."
+)
+
+
+def _description(name: str, summary: str, details: str) -> str:
+    return f"{name}: {summary}.\n\n{details}"
+
+
+def _example(example: str) -> str:
+    return f"Example (copy and paste):\n  {example}"
+
+
+def _add_command(commands, name: str, details: str, example: str) -> argparse.ArgumentParser:
+    """A top-level command: its summary, then details, then one example."""
+
+    return commands.add_parser(name, description=_description(name, COMMAND_SUMMARIES[name], details),
+                               epilog=_example(example), formatter_class=_HelpFormatter)
+
+
+def _add_source(sources, command: str, name: str, summary: str, details: str,
+                example: str) -> argparse.ArgumentParser:
+    """A second-level command such as `analyze mesa`."""
+
+    return sources.add_parser(name, help=summary, description=_description(f"{command} {name}", summary, details),
+                              epilog=_example(example), formatter_class=_HelpFormatter)
+
+
+def _top_level_description() -> str:
+    def block(title: str, rows: dict[str, str]) -> str:
+        width = max(map(len, rows)) + 2
+        return "\n".join([title, *(f"  {name:<{width}}{summary}" for name, summary in rows.items())])
+
+    return "\n\n".join([
+        "Stellar Structure Analyzer: measure how stars hold themselves up,\n"
+        "and find stars whose insides don't match known physics.",
+        block("Start here:", START_HERE),
+        block("Advanced:", ADVANCED),
+        "Every command has its own help and example:  .\\stellar analyze --help",
+    ])
+
+
+def _add_star_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--mass", type=float, required=True, metavar="SOLAR_MASSES", help=STAR_FLAG_HELP["mass"])
+    parser.add_argument("--teff", type=float, required=True, metavar="KELVIN", help=STAR_FLAG_HELP["teff"])
+    parser.add_argument("--metallicity", type=float, default=0.0, metavar="FE_H", help=STAR_FLAG_HELP["metallicity"])
+    parser.add_argument("--age", type=float, required=True, metavar="GYR", help=STAR_FLAG_HELP["age"])
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = StellarArgumentParser(
         prog="stellar",
-        description="Explore stellar structure, MESA profiles, and PINN models.",
-        epilog="New here? Run '.\\stellar guide' for a step-by-step command builder.",
+        description=_top_level_description(),
+        epilog=GLOSSARY + "\n\n" + _example(".\\stellar demo"),
+        formatter_class=_HelpFormatter,
     )
-    parser.add_argument("--version", action="version", version=f"stellar-analyzer {__version__}")
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser.add_argument("--version", action="version", version=f"stellar-analyzer {__version__}",
+                        help="show the version number and stop")
+    # The grouped lists in the description replace argparse's one flat list of commands.
+    commands = parser.add_subparsers(dest="command", required=True, metavar="<command>", help=argparse.SUPPRESS)
+    # Set after add_subparsers, which builds every subcommand's prog ("stellar analyze") from the usage.
+    parser.usage = "%(prog)s <command> [options]"
 
-    guide = commands.add_parser("guide", help="build a command interactively, one question at a time")
+    guide = _add_command(
+        commands, "guide",
+        "No flags to remember: pick from the choices shown, or press Enter to\n"
+        "accept the suggestion. It prints the full command it built, so you\n"
+        "can learn it, and then runs it.",
+        ".\\stellar guide",
+    )
     guide.set_defaults(func=_run_guide)
 
-    help_command = commands.add_parser("help", help="show a compact guide card for a command")
-    help_command.add_argument("topic", nargs="?", choices=[*HELP_TOPICS, *COMMAND_GUIDES.keys(), "all"],
-                              help="command to explain, or 'star' for what the program measures")
+    demo = _add_command(
+        commands, "demo",
+        "Runs three commands on the bundled Sun-like star and explains each\n"
+        "in one sentence: profiles (the snapshots), analyze (today's Sun) and\n"
+        "screen (every snapshot). Nothing is saved, and no window opens.",
+        ".\\stellar demo",
+    )
+    demo.set_defaults(func=_run_demo)
+
+    help_command = _add_command(
+        commands, "help",
+        "One card per command with its main options and examples to copy.\n"
+        "'star' explains what the program measures, with a picture of a star;\n"
+        "'all' shows every card. For every option of a command, type\n"
+        "  .\\stellar <command> --help",
+        ".\\stellar help star",
+    )
+    help_command.add_argument("topic", nargs="?", metavar="topic", choices=[*HELP_TOPICS, *COMMAND_GUIDES.keys(), "all"],
+                              help="a command name such as analyze, 'star' for what the program measures, "
+                                   "or 'all' (default: list the topics)")
     help_command.set_defaults(func=_run_help)
 
-    profiles = commands.add_parser("profiles", help="list snapshots in a MESA-Web job")
-    profiles.add_argument("--job", type=Path, default=DEFAULT_JOB)
-    profiles.add_argument("--json", action="store_true")
-    profiles.add_argument("--guide", action="store_true", help="show a guided command card")
+    profiles = _add_command(
+        commands, "profiles",
+        "A profile is one snapshot of a star's insides: density, pressure and\n"
+        "temperature, layer by layer. MESA is star-simulation software, and\n"
+        "one MESA-Web job is one simulated star saved at several ages. This\n"
+        "lists each snapshot's number; use it with --profile in other commands.",
+        ".\\stellar profiles",
+    )
+    profiles.add_argument("--job", type=Path, default=DEFAULT_JOB, help=JOB_HELP)
+    profiles.add_argument("--json", action="store_true", help="print the list as JSON (text for other programs)")
+    profiles.add_argument("--guide", action="store_true", help=GUIDE_FLAG_HELP)
     profiles.set_defaults(func=_run_profiles)
 
-    analyze = commands.add_parser("analyze", help="run the scientific analysis")
-    sources = analyze.add_subparsers(dest="source", required=True)
-    star = sources.add_parser("star", help="analyze stellar parameters")
-    star.add_argument("--name", default="Custom Star")
-    star.add_argument("--mass", type=float, required=True, metavar="SOLAR_MASSES", help="stellar mass; Sun = 1")
-    star.add_argument("--teff", type=float, required=True, metavar="KELVIN", help="effective temperature; Sun ~ 5778")
-    star.add_argument("--metallicity", type=float, default=0.0, metavar="FE_H", help="metallicity [Fe/H] (default: 0)")
-    star.add_argument("--age", type=float, required=True, metavar="GYR", help="age in billions of years")
-    mesa = sources.add_parser("mesa", help="analyze a MESA-Web snapshot")
-    mesa.add_argument("--job", type=Path, default=DEFAULT_JOB)
-    mesa.add_argument("--profile", type=int)
-    profile = sources.add_parser("profile", help="analyze a MESA/MIST/BaSTI profile")
-    profile.add_argument("path", type=Path)
-    profile.add_argument("--points", type=int, default=500)
+    analyze = _add_command(
+        commands, "analyze",
+        "The polytropic index n is one number for how squeezable the star's\n"
+        "gas is (small n = stiff, large n = soft; the Sun is close to 3).\n"
+        "You get n, the five physical effects that shift it, and a verdict.\n\n"
+        + VERDICT_TEXT + "\n\n"
+        "With nothing after 'analyze' it measures the bundled Sun-like star\n"
+        f"(profile {DEFAULT_PROFILE}). To pick another star, choose where it comes from,\n"
+        "then see that choice's help:  .\\stellar analyze mesa --help",
+        ".\\stellar analyze",
+    )
+    analyze.add_argument("--quiet", action="store_true", help=QUIET_HELP)
+    analyze.set_defaults(func=_run_analyze, source=None)
+    sources = analyze.add_subparsers(dest="source", required=False, title="where the star comes from")
+    star = _add_source(
+        sources, "analyze", "star", "measure a star you describe with numbers",
+        "From mass, temperature, metallicity and age the program builds a\n"
+        "simple stand-in model of the star (a 'surrogate') and measures that.\n"
+        "Quick, but rougher than a real profile: n can differ a lot from\n"
+        "'analyze mesa' for the same star.",
+        ".\\stellar analyze star --name Sun --mass 1 --teff 5778 --age 4.6",
+    )
+    star.add_argument("--name", default="Custom Star", help="label shown in the results (default: %(default)s)")
+    _add_star_flags(star)
+    mesa = _add_source(
+        sources, "analyze", "mesa", "measure one snapshot of a MESA-Web star",
+        "MESA is star-simulation software and MESA-Web runs it online; one\n"
+        "job is one star saved at several ages (profiles). With no options\n"
+        "this measures the bundled Sun-like star at its last snapshot (8 =\n"
+        "the Sun today). List the snapshots with  .\\stellar profiles",
+        ".\\stellar analyze mesa --profile 8",
+    )
+    mesa.add_argument("--job", type=Path, default=DEFAULT_JOB, help=JOB_HELP)
+    mesa.add_argument("--profile", type=int, help=PROFILE_NUMBER_HELP)
+    profile = _add_source(
+        sources, "analyze", "profile", "measure a profile file you already have",
+        "A profile file lists a star's insides layer by layer. Accepted: MESA\n"
+        "profile files (profileN.data) and MIST or BaSTI profiles (MIST and\n"
+        "BaSTI are published libraries of star models). MIST track tables,\n"
+        "with one row per age and no layers, do not work.",
+        f".\\stellar analyze profile {EXAMPLE_PROFILE}",
+    )
+    profile.add_argument("path", type=Path, help="the profile file to read")
+    profile.add_argument("--points", type=int, default=500, help=POINTS_HELP)
     for source in (star, mesa, profile):
-        source.add_argument("--output")
-        source.add_argument("--json", action="store_true", help="print machine-readable JSON")
-        source.add_argument("--full", action="store_true", help="include radial arrays in JSON output")
-        source.add_argument("--guide", action="store_true", help="show a guided command card")
+        source.add_argument("--output", help="save the result to this JSON file instead of showing tables")
+        source.add_argument("--json", action="store_true",
+                            help="print the result as JSON (text for other programs) instead of tables")
+        source.add_argument("--full", action="store_true",
+                            help="with --json or --output: also include every layer's numbers")
+        # SUPPRESS: `analyze --quiet mesa` keeps the flag given before the source.
+        source.add_argument("--quiet", action="store_true", default=argparse.SUPPRESS, help=QUIET_HELP)
+        source.add_argument("--guide", action="store_true", help=GUIDE_FLAG_HELP)
         source.set_defaults(func=_run_analyze)
 
-    plot = commands.add_parser("plot", help="open professional radial profile graphs in a desktop window")
-    plot.add_argument("field", choices=list(PLOT_FIELDS))
-    plot.add_argument("--job", type=Path, default=DEFAULT_JOB)
-    plot.add_argument("--profile", type=int)
-    plot.add_argument("--save", type=Path, help="also save a high-resolution PNG")
-    plot.add_argument("--save-only", action="store_true", help="save the PNG without opening a graph window")
-    plot.add_argument("--terminal", action="store_true", help="draw an ASCII graph instead of opening the desktop window")
-    plot.add_argument("--width", type=int, default=PLOT_MAX_WIDTH, help=f"plot columns for --terminal (max {PLOT_MAX_WIDTH})")
-    plot.add_argument("--height", type=int, default=PLOT_MAX_HEIGHT, help=f"plot rows for --terminal (max {PLOT_MAX_HEIGHT})")
-    plot.add_argument("--guide", action="store_true", help="show a guided command card")
+    plot = _add_command(
+        commands, "plot",
+        "Opens a window with the graph: the left edge is the centre of the\n"
+        "star, the right edge its surface. Choose what to draw:\n"
+        "  density, pressure, temperature   how each changes with depth\n"
+        "  local-n   the polytropic index n (how squeezable the gas is),\n"
+        "            measured separately in each layer",
+        ".\\stellar plot density",
+    )
+    plot.add_argument("field", choices=list(PLOT_FIELDS), help="what to draw (see the list above)")
+    plot.add_argument("--job", type=Path, default=DEFAULT_JOB, help=JOB_HELP)
+    plot.add_argument("--profile", type=int,
+                      help=f"snapshot number from  .\\stellar profiles  (default: {DEFAULT_PROFILE}, the Sun "
+                           "today; with --job, that job's last snapshot)")
+    plot.add_argument("--save", type=Path, help="also save the graph as a PNG picture at this path")
+    plot.add_argument("--save-only", action="store_true", help="only save the PNG (needs --save); no window opens")
+    plot.add_argument("--terminal", action="store_true",
+                      help="draw the graph with text characters here instead of opening a window")
+    plot.add_argument("--width", type=int, default=PLOT_MAX_WIDTH,
+                      help=f"graph width in characters, with --terminal (max {PLOT_MAX_WIDTH})")
+    plot.add_argument("--height", type=int, default=PLOT_MAX_HEIGHT,
+                      help=f"graph height in lines, with --terminal (max {PLOT_MAX_HEIGHT})")
+    plot.add_argument("--guide", action="store_true", help=GUIDE_FLAG_HELP)
     plot.set_defaults(func=_run_plot)
 
-    batch = commands.add_parser("batch", help="analyze a CSV catalog")
-    batch.add_argument("input", type=Path)
-    batch.add_argument("--output", required=True)
-    batch.add_argument("--guide", action="store_true", help="show a guided command card")
+    batch = _add_command(
+        commands, "batch",
+        "A CSV file is a table saved as text, one star per line. Its first\n"
+        "line must name the columns mass,teff,metallicity,age (name is\n"
+        "optional). This uses a fast approximation instead of the full\n"
+        "calculation that 'screen catalog' runs, so it copes with thousands\n"
+        "of stars. The output CSV opens in Excel or any spreadsheet.",
+        ".\\stellar batch data\\examples\\stars.csv --output outputs\\stars_results.csv",
+    )
+    batch.add_argument("input", type=Path, help="CSV file of stars with columns mass,teff,metallicity,age")
+    batch.add_argument("--output", required=True, help="CSV file to write the results to (required)")
+    batch.add_argument("--guide", action="store_true", help=GUIDE_FLAG_HELP)
     batch.set_defaults(func=_run_batch)
 
-    screen = commands.add_parser("screen", help="analyze many stars/profiles and output an anomaly array")
-    screen_sources = screen.add_subparsers(dest="source", required=True)
-    screen_catalog = screen_sources.add_parser("catalog", help="screen a CSV catalog with mass, teff, age columns")
-    screen_catalog.add_argument("input", type=Path)
-    screen_mesa = screen_sources.add_parser("mesa", help="screen every profile in a MESA-Web job")
-    screen_mesa.add_argument("--job", type=Path, default=DEFAULT_JOB)
-    screen_mesa.add_argument("--profile", type=int, action="append", help="profile number; repeat to screen selected profiles")
-    screen_profile = screen_sources.add_parser("profile", help="screen one or more MESA/MIST/BaSTI profile files")
-    screen_profile.add_argument("path", type=Path, nargs="+")
-    screen_profile.add_argument("--points", type=int, default=500)
-    screen_folder = screen_sources.add_parser("folder", help="screen every supported profile file in a folder")
-    screen_folder.add_argument("folder", type=Path)
-    screen_folder.add_argument("--points", type=int, default=500)
+    screen = _add_command(
+        commands, "screen",
+        "Each star gets its polytropic index n (how squeezable its gas is) and\n"
+        + VERDICT_TEXT + "\n"
+        "Results open in a desktop table, unless you add --terminal (print\n"
+        "them here) or --output FILE (save them).\n\n"
+        "With nothing after 'screen' it checks every snapshot of the bundled\n"
+        "Sun-like star. To check other stars, choose what to check, then see\n"
+        "that choice's help:  .\\stellar screen catalog --help",
+        ".\\stellar screen",
+    )
+    screen.add_argument("--quiet", action="store_true", help=QUIET_HELP)
+    screen.set_defaults(func=_run_screen, source=None)
+    screen_sources = screen.add_subparsers(dest="source", required=False, title="what to check")
+    screen_catalog = _add_source(
+        screen_sources, "screen", "catalog", "check every star in a CSV list",
+        "A CSV file is a table saved as text. Its first line must name the\n"
+        "columns name,mass,teff,metallicity,age (name and metallicity are\n"
+        "optional). Each star is measured from these numbers, like\n"
+        "'analyze star'.",
+        ".\\stellar screen catalog data\\examples\\stars.csv",
+    )
+    screen_catalog.add_argument("input", type=Path, help="CSV file of stars, one per line")
+    screen_mesa = _add_source(
+        screen_sources, "screen", "mesa", "check every snapshot of a MESA-Web star",
+        "MESA is star-simulation software and MESA-Web runs it online; one\n"
+        "job is one star saved at several ages (profiles). With no options\n"
+        "this checks every snapshot of the bundled Sun-like star.",
+        ".\\stellar screen mesa",
+    )
+    screen_mesa.add_argument("--job", type=Path, default=DEFAULT_JOB, help=JOB_HELP)
+    screen_mesa.add_argument("--profile", type=int, action="append",
+                             help="snapshot number to check; repeat for more, e.g. --profile 2 --profile 8 "
+                                  "(default: all)")
+    screen_profile = _add_source(
+        screen_sources, "screen", "profile", "check profile files you name",
+        "A profile file lists a star's insides layer by layer: MESA\n"
+        "profileN.data files, or MIST or BaSTI profiles (MIST and BaSTI are\n"
+        "published libraries of star models).",
+        f".\\stellar screen profile {EXAMPLE_PROFILE}",
+    )
+    screen_profile.add_argument("path", type=Path, nargs="+", help="one or more profile files, separated by spaces")
+    screen_profile.add_argument("--points", type=int, default=500, help=POINTS_HELP)
+    screen_folder = _add_source(
+        screen_sources, "screen", "folder", "check every profile file in a folder",
+        "A profile file lists a star's insides layer by layer. This reads\n"
+        "every .data, .profile, .txt and .csv file in the folder and its\n"
+        "subfolders, so keep only profile files there.",
+        ".\\stellar screen folder data\\examples\\profiles",
+    )
+    screen_folder.add_argument("folder", type=Path, help="folder that holds the profile files")
+    screen_folder.add_argument("--points", type=int, default=500, help=POINTS_HELP)
     for screen_source in (screen_catalog, screen_mesa, screen_profile, screen_folder):
-        screen_source.add_argument("--output", type=Path)
+        screen_source.add_argument("--output", type=Path, help="save the results to this file instead of "
+                                                               "opening the desktop table")
         screen_source.add_argument("--format", choices=("json", "csv"), default=None,
-                                   help="json (default) or csv, for --output and --terminal")
-        screen_source.add_argument("--terminal", action="store_true", help="print the anomaly array instead of opening the desktop table")
-        screen_source.add_argument("--guide", action="store_true", help="show a guided command card")
+                                   help="layout for --output and --terminal: json (default) or csv, "
+                                        "which opens in Excel")
+        screen_source.add_argument("--terminal", action="store_true",
+                                   help="print the results here instead of opening the desktop table")
+        screen_source.add_argument("--quiet", action="store_true", default=argparse.SUPPRESS, help=QUIET_HELP)
+        screen_source.add_argument("--guide", action="store_true", help=GUIDE_FLAG_HELP)
         screen_source.set_defaults(func=_run_screen)
 
-    uncertainty = commands.add_parser("uncertainty", help="bootstrap uncertainty for a MESA global fit")
-    uncertainty.add_argument("--job", type=Path, default=DEFAULT_JOB)
-    uncertainty.add_argument("--profile", type=int, required=True)
-    uncertainty.add_argument("--bootstrap", type=int, default=1000, metavar="RESAMPLES")
-    uncertainty.add_argument("--seed", type=int, default=42)
-    uncertainty.add_argument("--output", type=Path)
-    uncertainty.add_argument("--include-samples", action="store_true")
-    uncertainty.add_argument("--guide", action="store_true", help="show a guided command card")
+    uncertainty = _add_command(
+        commands, "uncertainty",
+        "Uses the bootstrap: the fit for n (how squeezable the star's gas is)\n"
+        "is repeated on many reshuffled copies of the star's layers, and the\n"
+        "spread of the answers shows how much n wobbles. You get a 95% range\n"
+        "for n. Prints JSON (text for other programs) unless you use --output.",
+        ".\\stellar uncertainty --profile 8 --bootstrap 100 --output outputs\\uncertainty.json",
+    )
+    uncertainty.add_argument("--job", type=Path, default=DEFAULT_JOB, help=JOB_HELP)
+    uncertainty.add_argument("--profile", type=int, required=True,
+                             help="snapshot number from  .\\stellar profiles  (required; 8 = the Sun today)")
+    uncertainty.add_argument("--bootstrap", type=int, default=1000, metavar="RESAMPLES",
+                             help="how many re-fits: more = steadier answer but slower; the default "
+                                  "takes several minutes, 100 is a quick try (default: %(default)s)")
+    uncertainty.add_argument("--seed", type=int, default=42,
+                             help="starting number for the random reshuffling; the same seed gives the same "
+                                  "answer every time (default: %(default)s)")
+    uncertainty.add_argument("--output", type=Path, help="save the result to this JSON file instead of printing it")
+    uncertainty.add_argument("--include-samples", action="store_true",
+                             help="also keep every re-fitted n, not just the summary")
+    uncertainty.add_argument("--guide", action="store_true", help=GUIDE_FLAG_HELP)
     uncertainty.set_defaults(func=_run_uncertainty)
 
-    prepare = commands.add_parser("prepare-pinn", help="build a PINN dataset from one or more MESA-Web jobs")
+    prepare = _add_command(
+        commands, "prepare-pinn",
+        "A PINN (physics-informed neural network) is a machine-learning model\n"
+        "trained to obey the equations of a star. This collects every profile\n"
+        "(snapshot of a star's insides) from one or more MESA-Web jobs\n"
+        "(simulated stars) into one training file.\n"
+        "Without --output it REPLACES data\\processed\\pinn_dataset.npz, the\n"
+        "file train-pinn uses by default.",
+        ".\\stellar prepare-pinn --output outputs\\pinn_example.npz",
+    )
     prepare.add_argument(
         "--job",
         type=Path,
         action="append",
         default=None,
-        help="MESA-Web job folder; repeat for multiple stars/tracks",
+        help="MESA-Web job folder to include; repeat --job once per star (default: the bundled Sun-like star)",
     )
-    prepare.add_argument("--grid", type=Path, help="radial-profile HDF5 grid (overrides --job)")
-    prepare.add_argument("--output", type=Path)
-    prepare.add_argument("--points", type=int, default=500)
-    prepare.add_argument("--limit", type=int, help="prepare only the first N HDF5 profiles")
-    prepare.add_argument("--min-samples", type=int, default=3, help="fail unless at least this many profiles are found")
-    prepare.add_argument("--guide", action="store_true", help="show a guided command card")
+    prepare.add_argument("--grid", type=Path,
+                         help="use an HDF5 file (a data-file format) holding many profiles instead of --job")
+    prepare.add_argument("--output", type=Path, help="training file to write (default: "
+                                                     "data\\processed\\pinn_dataset.npz, or pinn_grid.h5 with --grid)")
+    prepare.add_argument("--points", type=int, default=500,
+                         help="layers kept per profile, evenly spaced centre to surface (default: %(default)s)")
+    prepare.add_argument("--limit", type=int, help="with --grid: use only the first N profiles")
+    prepare.add_argument("--min-samples", type=int, default=3,
+                         help="stop with an error if fewer profiles than this are found (default: %(default)s)")
+    prepare.add_argument("--guide", action="store_true", help=GUIDE_FLAG_HELP)
     prepare.set_defaults(func=_run_prepare)
 
-    info = commands.add_parser("dataset-info", help="inspect a prepared PINN dataset")
-    info.add_argument("data", type=Path, nargs="?", default=DEFAULT_DATASET)
-    info.add_argument("--guide", action="store_true", help="show a guided command card")
+    info = _add_command(
+        commands, "dataset-info",
+        "Prints, as JSON (text for other programs), how many profiles (star\n"
+        "snapshots) a PINN training file holds and the shape of its arrays.\n"
+        "PINN = physics-informed neural network; prepare-pinn makes the file.",
+        ".\\stellar dataset-info",
+    )
+    info.add_argument("data", type=Path, nargs="?", default=DEFAULT_DATASET,
+                      help="training file, .npz or .h5 (default: data\\processed\\pinn_dataset.npz)")
+    info.add_argument("--guide", action="store_true", help=GUIDE_FLAG_HELP)
     info.set_defaults(func=_run_dataset_info)
 
-    train = commands.add_parser("train-pinn", help="train and evaluate a PINN checkpoint")
-    train.add_argument("--data", type=Path, default=DEFAULT_DATASET)
-    train.add_argument("--config", type=Path)
-    train.add_argument("--epochs", type=int)
-    train.add_argument("--batch-size", type=int, dest="batch_size")
-    train.add_argument("--learning-rate", type=float, dest="learning_rate")
-    train.add_argument("--lambda-physics", type=float, dest="lambda_physics")
-    train.add_argument("--patience", type=int)
-    train.add_argument("--seed", type=int)
-    train.add_argument("--device", choices=["auto", "cpu", "cuda"])
-    train.add_argument("--num-heads", type=int, dest="num_heads", help="attention heads in RadialAttention")
-    train.add_argument("--output", dest="output_path")
-    train.add_argument("--guide", action="store_true", help="show a guided command card")
+    train = _add_command(
+        commands, "train-pinn",
+        "The PINN (physics-informed neural network) learns from the training\n"
+        "file made by prepare-pinn; the trained model is saved as a\n"
+        "'checkpoint' file. Without --output it REPLACES\n"
+        "models\\pinn_checkpoint.pt, the model predict and validate-pinn use.\n"
+        "Settings come from --config; any flag below overrides that setting.\n"
+        "An epoch is one pass through all the training data.",
+        ".\\stellar train-pinn --epochs 2 --device cpu --output outputs\\pinn_example.pt",
+    )
+    train.add_argument("--data", type=Path, default=DEFAULT_DATASET,
+                       help="training file from prepare-pinn (default: data\\processed\\pinn_dataset.npz)")
+    train.add_argument("--config", type=Path, help="JSON file of training settings, e.g. configs\\pinn_training.json")
+    train.add_argument("--epochs", type=int, help="passes through the training data; 2 = a quick test")
+    train.add_argument("--batch-size", type=int, dest="batch_size", help="profiles used per learning step")
+    train.add_argument("--learning-rate", type=float, dest="learning_rate",
+                       help="size of each learning step: too big = unstable, too small = slow")
+    train.add_argument("--lambda-physics", type=float, dest="lambda_physics",
+                       help="how much obeying the star equations counts against matching the data")
+    train.add_argument("--patience", type=int, help="stop early after this many epochs without improvement")
+    train.add_argument("--seed", type=int, help="starting number for randomness; the same seed repeats the same run")
+    train.add_argument("--device", choices=["auto", "cpu", "cuda"],
+                       help="where to compute: cpu, cuda (an NVIDIA graphics card), or auto (cuda if found)")
+    train.add_argument("--num-heads", type=int, dest="num_heads",
+                       help="attention heads in the model's RadialAttention layer (an advanced model setting)")
+    train.add_argument("--output", dest="output_path",
+                       help="checkpoint file to save (default: models\\pinn_checkpoint.pt)")
+    train.add_argument("--guide", action="store_true", help=GUIDE_FLAG_HELP)
     train.set_defaults(func=_run_train)
 
-    predict = commands.add_parser("predict", help="run a trained PINN checkpoint")
-    predict.add_argument("--checkpoint", type=Path, default=ROOT / "models" / "pinn_checkpoint.pt")
-    predict.add_argument("--mass", type=float, required=True)
-    predict.add_argument("--teff", type=float, required=True)
-    predict.add_argument("--metallicity", type=float, default=0.0)
-    predict.add_argument("--age", type=float, required=True)
-    predict.add_argument("--points", type=int, default=500)
-    predict.add_argument("--output")
-    predict.add_argument("--guide", action="store_true", help="show a guided command card")
+    predict = _add_command(
+        commands, "predict",
+        "An instant estimate from the trained PINN (physics-informed neural\n"
+        "network) instead of the full calculation: the five effects that\n"
+        "shift the polytropic index n, and the star's insides layer by layer.\n"
+        "The JSON output is long, so --output is recommended. Needs a trained\n"
+        "checkpoint (model file) from train-pinn.",
+        ".\\stellar predict --mass 1 --teff 5778 --age 4.6 --output outputs\\predict_example.json",
+    )
+    predict.add_argument("--checkpoint", type=Path, default=ROOT / "models" / "pinn_checkpoint.pt",
+                         help="trained model file from train-pinn (default: models\\pinn_checkpoint.pt)")
+    _add_star_flags(predict)
+    predict.add_argument("--points", type=int, default=500,
+                         help="layers to predict, evenly spaced centre to surface (default: %(default)s)")
+    predict.add_argument("--output", help="save the prediction to this JSON file instead of printing it")
+    predict.add_argument("--guide", action="store_true", help=GUIDE_FLAG_HELP)
     predict.set_defaults(func=_run_predict)
 
-    validate_external = commands.add_parser(
-        "validate-external", help="check Delta n/RMS/PSI against the Standard Solar Model and Kepler LEGACY"
+    validate_external = _add_command(
+        commands, "validate-external",
+        "Checks a result against two outside references:\n"
+        "  Model S        the standard computer model of the Sun\n"
+        "  Kepler LEGACY  real stars measured by the Kepler space telescope\n"
+        "                 from how they vibrate (asteroseismology)\n"
+        "Prints JSON (text for other programs) with, for each reference:\n"
+        "  delta_n     difference in the polytropic index n\n"
+        "  rms         typical size of the difference between the two\n"
+        "  psi         similarity score defined by this program: 1 = same,\n"
+        "              falling toward 0 as they differ\n"
+        "  consistent  true when the difference is within --threshold\n\n"
+        "First choose what to check, then see that choice's help:\n"
+        "  .\\stellar validate-external mesa --help",
+        ".\\stellar validate-external mesa --profile 8",
     )
-    validate_external_sources = validate_external.add_subparsers(dest="source", required=True)
-    validate_external_mesa = validate_external_sources.add_parser("mesa", help="validate a MESA-Web snapshot")
-    validate_external_mesa.add_argument("--job", type=Path, default=DEFAULT_JOB)
-    validate_external_mesa.add_argument("--profile", type=int)
-    validate_external_profile = validate_external_sources.add_parser(
-        "profile", help="validate a MESA/MIST/BaSTI profile"
+    validate_external_sources = validate_external.add_subparsers(dest="source", required=True, title="what to check")
+    validate_external_mesa = _add_source(
+        validate_external_sources, "validate-external", "mesa", "check one snapshot of a MESA-Web star",
+        "MESA is star-simulation software and MESA-Web runs it online; one\n"
+        "job is one star saved at several ages (profiles).",
+        ".\\stellar validate-external mesa --profile 8",
     )
-    validate_external_profile.add_argument("path", type=Path)
-    validate_external_profile.add_argument("--points", type=int, default=500)
+    validate_external_mesa.add_argument("--job", type=Path, default=DEFAULT_JOB, help=JOB_HELP)
+    validate_external_mesa.add_argument("--profile", type=int, help=PROFILE_NUMBER_HELP)
+    validate_external_profile = _add_source(
+        validate_external_sources, "validate-external", "profile", "check a profile file you already have",
+        "A profile file lists a star's insides layer by layer: MESA\n"
+        "profileN.data files, or MIST or BaSTI profiles (MIST and BaSTI are\n"
+        "published libraries of star models).",
+        f".\\stellar validate-external profile {EXAMPLE_PROFILE}",
+    )
+    validate_external_profile.add_argument("path", type=Path, help="the profile file to read")
+    validate_external_profile.add_argument("--points", type=int, default=500, help=POINTS_HELP)
     for validate_external_source in (validate_external_mesa, validate_external_profile):
-        validate_external_source.add_argument("--kic", type=int, help="match a specific Kepler LEGACY star by KIC")
         validate_external_source.add_argument(
-            "--threshold", type=float, default=0.25, help="fractional consistency threshold"
+            "--kic", type=int,
+            help="pick the Kepler LEGACY star by its KIC number, its ID in the Kepler catalog "
+                 "(default: the star closest in temperature)",
         )
-        validate_external_source.add_argument("--output")
-        validate_external_source.add_argument("--guide", action="store_true", help="show a guided command card")
+        validate_external_source.add_argument(
+            "--threshold", type=float, default=0.25,
+            help="largest difference still called consistent, as a fraction: 0.25 = 25%% (default: %(default)s)",
+        )
+        validate_external_source.add_argument("--output", help="save the report to this JSON file instead of printing it")
+        validate_external_source.add_argument("--guide", action="store_true", help=GUIDE_FLAG_HELP)
         validate_external_source.set_defaults(func=_run_validate_external)
 
-    validate = commands.add_parser("validate-pinn", help="compare a PINN checkpoint with analytical fits")
-    validate.add_argument("--checkpoint", type=Path, default=ROOT / "models" / "pinn_checkpoint.pt")
-    validate.add_argument("--job", type=Path, default=DEFAULT_JOB)
-    validate.add_argument("--profile", type=int, default=8)
-    validate.add_argument("--points", type=int, default=500)
-    validate.add_argument("--output")
-    validate.add_argument("--guide", action="store_true", help="show a guided command card")
+    validate = _add_command(
+        commands, "validate-pinn",
+        "Runs the trained PINN (physics-informed neural network) on one MESA\n"
+        "snapshot and compares it with the full calculation. Prints JSON:\n"
+        "  delta_mae     average error in the five physical effects\n"
+        "  profile_rmse  typical error in the star's insides, per quantity\n"
+        "Smaller is better; 0 = perfect.",
+        ".\\stellar validate-pinn --profile 8",
+    )
+    validate.add_argument("--checkpoint", type=Path, default=ROOT / "models" / "pinn_checkpoint.pt",
+                          help="trained model file from train-pinn (default: models\\pinn_checkpoint.pt)")
+    validate.add_argument("--job", type=Path, default=DEFAULT_JOB, help=JOB_HELP)
+    validate.add_argument("--profile", type=int, default=8,
+                          help="snapshot number from  .\\stellar profiles  (default: %(default)s, the Sun today)")
+    validate.add_argument("--points", type=int, default=500,
+                          help="layers compared, evenly spaced centre to surface (default: %(default)s)")
+    validate.add_argument("--output", help="save the report to this JSON file instead of printing it")
+    validate.add_argument("--guide", action="store_true", help=GUIDE_FLAG_HELP)
     validate.set_defaults(func=_run_validate)
 
     add_global_flags(parser)

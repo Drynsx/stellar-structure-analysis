@@ -42,7 +42,11 @@ def show_workflow(steps: list[str]) -> None:
 
 
 def success(message: str) -> None:
-    console.print(f"[good]>[/good] {message}")
+    """A done-line. Literal text (file paths may contain [ ]) and never re-wrapped, so a path stays copyable."""
+
+    line = Text("> ", style="good")
+    line.append(message)
+    console.print(line, soft_wrap=True)
 
 
 def show_command_guide(command: str, rows: list[tuple[str, str]], examples: list[str]) -> None:

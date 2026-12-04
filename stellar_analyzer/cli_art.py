@@ -243,13 +243,15 @@ def n_meaning(n: float) -> str:
     return "extremely centrally concentrated (n >= 5)"
 
 
-def largest_driver(factors: Mapping[str, float]) -> tuple[str, float] | None:
+def _largest_driver_key(factors: Mapping[str, Any]) -> str | None:
     finite = {key: value for key, value in factors.items()
               if isinstance(value, (int, float)) and math.isfinite(value)}
-    if not finite:
-        return None
-    key = max(finite, key=lambda name: abs(finite[name]))
-    return DRIVER_LABELS.get(key, key), finite[key]
+    return max(finite, key=lambda name: abs(finite[name])) if finite else None
+
+
+def largest_driver(factors: Mapping[str, float]) -> tuple[str, float] | None:
+    key = _largest_driver_key(factors)
+    return None if key is None else (DRIVER_LABELS.get(key, key), float(factors[key]))
 
 
 def boxed(lines: list[str], width: int = MAX_WIDTH) -> str:
@@ -289,6 +291,82 @@ def analysis_plain(result: Mapping[str, Any]) -> str:
 
 def next_step(command: str, why: str) -> str:
     return f"What next? {command}   ({why})"
+
+
+# --------------------------------------------------------------------------
+# "What does this mean?" after analyze and screen (plain text, not art).
+# Shown with or without art; hidden by --quiet; never part of JSON or CSV output.
+# --------------------------------------------------------------------------
+
+MEANING_TITLE = "What does this mean?"
+MEANING_MAX_LINES = 3  # lines under the title
+DRIVER_PLAIN = {
+    "delta_n_rad": "radiation pressure (light pushing gas)",
+    "delta_n_mu": "composition (helium ash in the core)",
+    "delta_n_conv": "convection (boiling gas)",
+    "delta_n_nuc": "nuclear concentration (small hot core)",
+    "delta_n_deg": "degeneracy (crowded electrons)",
+}
+
+
+def _finite(value: Any) -> bool:
+    return isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def _record_factors(record: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: record.get(key) for key in DRIVER_PLAIN}
+
+
+def _star_meaning(n_global: Any, factors: Mapping[str, Any], delta_global: Any, status: str | None,
+                  threshold: float) -> list[str]:
+    if _finite(delta_global):
+        size = format_number(abs(delta_global))
+        anomalous = abs(delta_global) > threshold if status is None else status == "Anomaly"
+        delta_line = (f"|delta_global| = {size} is above {threshold:.1f}: the five effects don't explain it."
+                      if anomalous else
+                      f"|delta_global| = {size} is below {threshold:.1f}: known physics explains this star.")
+    else:
+        delta_line = "|delta_global| could not be computed for this star."
+    key = _largest_driver_key(factors)
+    return [
+        f"Global n = {format_number(n_global)}: {n_meaning(n_global)}.",
+        delta_line,
+        f"Biggest effect: {DRIVER_PLAIN.get(key, key)}." if key else "Biggest effect: none could be computed.",
+    ]
+
+
+def analysis_meaning(result: Mapping[str, Any], *, threshold: float = ANOMALY_THRESHOLD) -> str:
+    """Three plain-English lines on one analysis: what n says, the verdict, the biggest driver."""
+
+    lines = _star_meaning(result["global_fit"]["n_global"], result.get("deviation_factors", {}),
+                          result["anomaly_score"], result.get("status"), threshold)
+    return "\n".join([MEANING_TITLE, *(f"  {line}" for line in lines)])
+
+
+def screen_meaning(records: list[Mapping[str, Any]], *, threshold: float = ANOMALY_THRESHOLD) -> str:
+    """Three plain-English lines on a screening run (one star reads like an analysis)."""
+
+    if len(records) == 1:
+        record = records[0]
+        lines = _star_meaning(record.get("n_global"), _record_factors(record), record.get("delta_global"),
+                              record.get("classification"), threshold)
+    else:
+        total = len(records)
+        n_values = [record["n_global"] for record in records if _finite(record.get("n_global"))]
+        lines = [f"Global n goes from {format_number(min(n_values))} to {format_number(max(n_values))}"
+                 " (1.5 = fully convective, 3 = Sun-like)." if n_values else "Global n could not be fitted."]
+        anomalies = sum(record.get("classification") == "Anomaly" for record in records)
+        lines.append(f"All {total} have |delta_global| below {threshold:.1f}: known physics explains them."
+                     if anomalies == 0 else
+                     f"{anomalies} of {total} have |delta_global| above {threshold:.1f}: worth a closer look (!!).")
+        keys = [_largest_driver_key(_record_factors(record)) for record in records]
+        counted = [key for key in keys if key]
+        if counted:
+            top = max(DRIVER_PLAIN, key=counted.count)
+            lines.append(f"Biggest effect in {counted.count(top)} of {total}: {DRIVER_PLAIN[top]}.")
+        else:
+            lines.append("Biggest effect: none could be computed.")
+    return "\n".join([MEANING_TITLE, *(f"  {_ascii(line)}" for line in lines)])
 
 
 # --------------------------------------------------------------------------

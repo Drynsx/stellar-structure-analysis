@@ -1,0 +1,5 @@
+name,mass,teff,metallicity,age
+sun,1.0,5778,0.0,4.6
+red_dwarf,0.5,3800,0.0,5.0
+hot_star,2.0,9000,0.0,0.5
+old_metal_poor,0.8,5500,-1.5,12.0

@@ -122,7 +122,7 @@ def save_plot(result: dict[str, Any], field: str, destination: Path) -> None:
     figure.savefig(destination, dpi=180)
     import matplotlib.pyplot as plt
     plt.close(figure)
-    success(f"Graph saved to {destination}")
+    success(f"Graph saved to {Path(destination).resolve()}")
 
 
 LOCAL_N_VIEW = (-1.0, 8.0)
