@@ -166,17 +166,6 @@ def prepare_mesa_datasets(
     return {**metadata, "output": str(output), "shape": list(np.stack(features).shape)}
 
 
-def prepare_mesa_dataset(
-    job_path: str | Path,
-    output_path: str | Path,
-    n_points: int = 500,
-    min_samples: int = 3,
-) -> dict:
-    """Convert every snapshot in a single MESA-Web job into sequence tensors."""
-
-    return prepare_mesa_datasets([job_path], output_path, n_points=n_points, min_samples=min_samples)
-
-
 def prepare_hdf5_grid_dataset(
     grid_path: str | Path,
     output_path: str | Path,

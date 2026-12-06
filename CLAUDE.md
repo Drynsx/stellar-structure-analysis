@@ -159,5 +159,5 @@ $jobs = Get-ChildItem data/raw -Directory -Filter 'MESA-Web_Job_*' | Where-Objec
 ```
 
 `src/` contains older standalone scripts (`calc_polytrope.py`,
-`data_prep_mesa.py`, `result_saver.py`) predating the `stellar_analyzer`
+`data_prep_mesa.py`) predating the `stellar_analyzer`
 package; prefer the package code for new work.

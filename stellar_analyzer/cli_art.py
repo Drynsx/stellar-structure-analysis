@@ -284,11 +284,6 @@ def analysis_card(result: Mapping[str, Any]) -> str:
     return boxed(lines)
 
 
-def analysis_plain(result: Mapping[str, Any]) -> str:
-    return (f"{verdict(result.get('status'))}: delta_global = {format_number(result['anomaly_score'])}"
-            f" (anomaly above {ANOMALY_THRESHOLD:g})")
-
-
 def next_step(command: str, why: str) -> str:
     return f"What next? {command}   ({why})"
 
