@@ -594,8 +594,8 @@ with asteroseismic data. Real, cited reference data for both ships under
 ```
 
 See `stellar_analyzer/core/external_validation.py` for the exact metric
-definitions (PSI in particular has no single standard formula in the
-literature; the docstring there states the operational definition used).
+definitions. PSI is this project's own shape-only measure of two density
+profiles, not a published metric, and is reported for Model S only.
 To validate against the full-resolution Model S grid instead of the
 bundled sample, download `cptrho.l5bi.d.15c` from
 <https://users-phys.au.dk/~jcd/solar_models/> and pass its path to

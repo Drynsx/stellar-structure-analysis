@@ -395,9 +395,9 @@ Table 4.13 - Held-out loss per star, mean and sd over 3 seeds (`tables/t4_14b_at
 
 Following Chapter 3, the computed results were compared with the Standard Solar Model and with asteroseismic benchmark stars using `stellar_analyzer.core.external_validation` (Table 4.14).
 
-* **Model S** vs the 1.0 Msun MESA-Web snapshot at 4.60 Gyr: delta_n = -0.013 (n_global 3.08 vs 3.10 for Model S with the same fitter); density-profile RMS 2.9%; PSI = 0.987; central-pressure error 2.2%; consistency threshold 0.25, result **consistent**. The reference is the full 2482-row Model S table, and Model S is fitted on the same kind of grid as the MESA star (500 points uniform in r/R (matches the computed profile)). Fitted on its own native grid instead, Model S gives n = 1.27; the n_global of a profile depends on its radial sampling (Section 4.1.3), so only matched-grid values are compared. An earlier version fitted Model S on a sparse 34-row subset at its native sampling and reported a spurious delta_n of about +0.6.
+* **Model S** vs the 1.0 Msun MESA-Web snapshot at 4.60 Gyr: delta_n = -0.013 (n_global 3.08 vs 3.10 for Model S with the same fitter); density-profile RMS 2.9%; PSI = 0.99997; central-pressure error 2.2%; consistency threshold 0.25, result **consistent**. The reference is the full 2482-row Model S table, and Model S is fitted on the same kind of grid as the MESA star (500 points uniform in r/R (matches the computed profile)). Fitted on its own native grid instead, Model S gives n = 1.27; the n_global of a profile depends on its radial sampling (Section 4.1.3), so only matched-grid values are compared. An earlier version fitted Model S on a sparse 34-row subset at its native sampling and reported a spurious delta_n of about +0.6.
 * **Kepler LEGACY** (Silva Aguirre et al. 2017): 2 of 4 benchmark stars consistent; mean |fractional mass offset| 5.7%, mean combined mass/age RMS 9.8%. The catalogue has no internal profiles, so this is a fundamental-parameter check (mass, age) against the nearest-mass track (1.5 Msun) at the nearest age, limited by the coarse age sampling of that track.
-* **PSI status:** operational definition, not from a cited formula: PSI = 1 / (1 + RMS of log10(predicted/reference)) for Model S, and 1 / (1 + RMS of the fractional mass/age offsets) for Kepler LEGACY. Chapter 3 names PSI but gives no formula; replace this if the thesis adopts a sourced definition.
+* **PSI status:** operational definition, not from a cited formula: shape-only similarity of ln(rho) on a common r/R grid, weighted by the reference mass shell x^2 rho, PSI = max(0, R * 2 s_c s_r / (s_c^2 + s_r^2)). Derived in Chapter 3 section 2.2. Model S only; Kepler LEGACY has no radial profile, so it has no PSI.
 
 ![Figure 4.9](figures/fig4_09_model_s_density.png)
 
@@ -407,11 +407,11 @@ Table 4.14 - External validation (`tables/t4_15_external_validation.csv`)
 
 | benchmark_id | computed_track | computed_profile_number | computed_age_gyr | delta_n | rms | psi | central_value_error | consistent |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Model S | MESA-Web_Job_03242664908 | 8 | 4.60 | -0.013 | 0.029 | 0.987 | 0.022 | True |
-| KIC 2837475 | MESA-Web_Job_08042672992 | 9 | 1.42 | 0.056 | 0.086 | 0.921 | -0.108 | False |
-| KIC 9206432 | MESA-Web_Job_08042672992 | 9 | 1.42 | 0.006 | 0.072 | 0.933 | -0.102 | True |
-| KIC 11081729 | MESA-Web_Job_08042672992 | 10 | 2.20 | 0.087 | 0.091 | 0.916 | 0.096 | True |
-| KIC 11253226 | MESA-Web_Job_08042672992 | 9 | 1.42 | 0.079 | 0.142 | 0.876 | -0.185 | False |
+| Model S | MESA-Web_Job_03242664908 | 8 | 4.60 | -0.013 | 0.029 | 0.99997 | 0.022 | True |
+| KIC 2837475 | MESA-Web_Job_08042672992 | 9 | 1.42 | 0.056 | 0.086 | n/a | -0.108 | False |
+| KIC 9206432 | MESA-Web_Job_08042672992 | 9 | 1.42 | 0.006 | 0.072 | n/a | -0.102 | True |
+| KIC 11081729 | MESA-Web_Job_08042672992 | 10 | 2.20 | 0.087 | 0.091 | n/a | 0.096 | True |
+| KIC 11253226 | MESA-Web_Job_08042672992 | 9 | 1.42 | 0.079 | 0.142 | n/a | -0.185 | False |
 
 For Kepler rows, delta_n is the fractional mass offset and central_value_error the fractional age offset.
 

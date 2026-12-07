@@ -8,6 +8,7 @@ import pytest
 from stellar_analyzer.core.external_validation import (
     DEFAULT_KEPLER_LEGACY_PATH,
     DEFAULT_MODEL_S_PATH,
+    _profile_similarity_index,
     load_kepler_legacy_sample,
     load_ssm_profile,
     validate_against_kepler_legacy,
@@ -58,7 +59,7 @@ def test_validate_against_ssm_matches_itself_almost_perfectly():
     assert result.reference == "model_s"
     assert abs(result.delta_n) < 1e-6
     assert result.rms < 0.05
-    assert result.psi > 0.9
+    assert result.psi == pytest.approx(1.0, abs=1e-6)
     assert result.consistent is True
 
 
@@ -70,8 +71,22 @@ def test_validate_against_ssm_detects_a_grossly_different_profile():
         rho=wildly_different_rho,
         n_global_computed=ssm_fit_n(ssm, wildly_different_rho),
     )
-    assert result.psi < 0.9
     assert result.rms > 0.1
+
+
+def test_psi_is_shape_only_and_matches_known_values():
+    x = np.linspace(0.0, 1.0, 200)
+    rho = np.exp(np.linspace(5.0, 1.0, 200))
+    assert _profile_similarity_index(x, rho, rho) == pytest.approx(1.0)
+    assert _profile_similarity_index(x, 7.0 * rho, rho) == pytest.approx(1.0)  # level offset ignored
+    # ln(rho) stretched by a: R = 1, so PSI = 2a / (1 + a^2)
+    assert _profile_similarity_index(x, rho**2, rho) == pytest.approx(0.8)
+    assert _profile_similarity_index(x, rho[::-1], rho) == 0.0  # anti-correlated
+    flat = np.full(200, 3.0)
+    assert _profile_similarity_index(x, flat, flat) == 1.0
+    assert _profile_similarity_index(x, flat, rho) == pytest.approx(0.0, abs=1e-12)
+    with pytest.raises(ValueError):
+        _profile_similarity_index(x, rho, np.zeros(200))
 
 
 def ssm_fit_n(ssm, rho):
@@ -94,6 +109,7 @@ def test_validate_against_kepler_legacy_exact_match_by_kic():
     assert result.details["matched_kic"] == 2837475
     assert result.consistent is True
     assert abs(result.delta_n) < 0.01  # mass offset should be ~0 for an exact match
+    assert result.psi is None  # no radial profile, so no shape comparison
 
 
 def test_validate_against_kepler_legacy_nearest_teff_when_kic_not_given():

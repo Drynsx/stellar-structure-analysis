@@ -21,9 +21,8 @@ Two reference datasets ship with the project under ``data/reference/``:
   global parameters derived from oscillation-frequency modeling, not
   density/pressure/temperature profiles -- so Kepler LEGACY validation in
   this module is a fundamental-parameter consistency check rather than a
-  profile-level comparison. This is reported through the same Δn/RMS/PSI
-  vocabulary so results read consistently, but the docstrings below are
-  explicit about what each metric actually compares.
+  profile-level comparison. It reports Δn and RMS fields (see the function
+  docstring for what they hold) and no PSI, which needs a profile.
 """
 
 from __future__ import annotations
@@ -51,7 +50,7 @@ class ExternalValidationResult:
     reference: str
     delta_n: float
     rms: float
-    psi: float
+    psi: float | None  # None when there is no radial profile to compare
     central_value_error: float
     consistent: bool
     details: dict
@@ -94,23 +93,32 @@ def load_kepler_legacy_sample(path: str | Path = DEFAULT_KEPLER_LEGACY_PATH) -> 
     return frame
 
 
-def _profile_similarity_index(predicted: np.ndarray, reference: np.ndarray) -> float:
-    """Bounded (0, 1] similarity score between two positive radial profiles.
+def _profile_similarity_index(x: np.ndarray, predicted: np.ndarray, reference: np.ndarray) -> float:
+    """Shape similarity in [0, 1] of two density profiles on a common r/R grid.
 
-    Operational definition used in this implementation (Chapter 3 leaves
-    PSI's exact formula unspecified beyond "unitless"): PSI = 1 / (1 +
-    RMS_log), where RMS_log is the root-mean-square of the base-10
-    log-ratio between the predicted and reference profiles. PSI = 1 is a
-    perfect match; PSI falls toward 0 as the profiles diverge by orders of
-    magnitude. Using the log-ratio keeps the score meaningful across the
-    many decades density/pressure span between the core and the surface.
+    Operational definition of this project (Chapter 3, section 2.2), not a
+    published metric: PSI = max(0, R * 2 s_c s_r / (s_c^2 + s_r^2)), where R,
+    s_c and s_r are the correlation and standard deviations of ln(rho),
+    weighted by the reference mass shell x^2 rho. A constant factor in rho does
+    not change it; RMS and delta_n measure that.
     """
 
-    predicted = np.clip(np.asarray(predicted, dtype=float), 1e-300, None)
-    reference = np.clip(np.asarray(reference, dtype=float), 1e-300, None)
-    log_ratio = np.log10(predicted / reference)
-    rms_log = float(np.sqrt(np.mean(log_ratio**2)))
-    return 1.0 / (1.0 + rms_log)
+    x, predicted, reference = (np.asarray(a, dtype=float) for a in (x, predicted, reference))
+    positive = reference[reference > 0]
+    if positive.size == 0:
+        raise ValueError("Reference density has no positive values")
+    floor = positive.min()
+    log_c = np.log(np.maximum(predicted, floor))
+    log_r = np.log(np.maximum(reference, floor))
+    weight = x**2 * np.maximum(reference, 0.0)
+    weight = weight / weight.sum()
+    dev_c = log_c - weight @ log_c
+    dev_r = log_r - weight @ log_r
+    variance = weight @ dev_c**2 + weight @ dev_r**2
+    if variance < 1e-20:  # both profiles flat: same shape
+        return 1.0
+    # 2 cov / (var_c + var_r) is R * 2 s_c s_r / (s_c^2 + s_r^2)
+    return float(np.clip(2.0 * (weight @ (dev_c * dev_r)) / variance, 0.0, 1.0))
 
 
 def _rms_profile_difference(predicted: np.ndarray, reference: np.ndarray) -> float:
@@ -201,7 +209,7 @@ def validate_against_ssm(
 
     delta_n = float(n_global_computed - ssm_fit.n_global)
     rms = _rms_profile_difference(predicted_rho, reference_rho)
-    psi = _profile_similarity_index(predicted_rho, reference_rho)
+    psi = _profile_similarity_index(common_grid, predicted_rho, reference_rho)
 
     central_value_error = float("nan")
     if pressure is not None:
@@ -245,9 +253,8 @@ def validate_against_kepler_legacy(
     is a fundamental-parameter consistency check rather than the profile
     comparison :func:`validate_against_ssm` performs. ``delta_n`` here is
     repurposed as the fractional mass offset, ``rms`` as the combined
-    fractional offset across mass/radius/age, and ``psi`` as the matching
-    :func:`_profile_similarity_index`-style bounded score over those same
-    offsets, so results stay comparable in shape to the SSM comparison.
+    fractional offset across mass and age, and ``central_value_error`` as the
+    fractional age offset. ``psi`` is None: there is no profile to compare.
 
     If ``kic`` is not given, the benchmark star with the closest Teff is
     used (nearest-neighbor match), since the catalog is small.
@@ -266,7 +273,6 @@ def validate_against_kepler_legacy(
     age_offset = (age_gyr - float(row["age_gyr"])) / max(float(row["age_gyr"]), 1e-9)
     offsets = np.array([mass_offset, age_offset], dtype=float)
     rms = float(np.sqrt(np.mean(offsets**2)))
-    psi = 1.0 / (1.0 + rms)
 
     mass_in_range = float(row["mass_msun_lo"]) <= mass_msun <= float(row["mass_msun_hi"])
     age_in_range = float(row["age_gyr_lo"]) <= age_gyr <= float(row["age_gyr_hi"])
@@ -276,7 +282,7 @@ def validate_against_kepler_legacy(
         reference="kepler_legacy",
         delta_n=mass_offset,
         rms=rms,
-        psi=psi,
+        psi=None,
         central_value_error=age_offset,
         consistent=consistent,
         details={

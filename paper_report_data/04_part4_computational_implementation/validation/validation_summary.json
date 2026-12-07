@@ -27,14 +27,14 @@
   "piecewise_f_test_significant_count": 71,
   "external_validation": {
     "module": "stellar_analyzer.core.external_validation (used unchanged)",
-    "psi_status": "operational definition, not from a cited formula: PSI = 1 / (1 + RMS of log10(predicted/reference)) for Model S, and 1 / (1 + RMS of the fractional mass/age offsets) for Kepler LEGACY. Chapter 3 names PSI but gives no formula; replace this if the thesis adopts a sourced definition.",
+    "psi_status": "operational definition, not from a cited formula: shape-only similarity of ln(rho) on a common r/R grid, weighted by the reference mass shell x^2 rho, PSI = max(0, R * 2 s_c s_r / (s_c^2 + s_r^2)). Derived in Chapter 3 section 2.2. Model S only; Kepler LEGACY has no radial profile, so it has no PSI.",
     "model_s": {
       "computed_track": "MESA-Web_Job_03242664908",
       "computed_profile_number": 8,
       "computed_age_gyr": 4.6,
       "delta_n": -0.013157565412080796,
       "rms": 0.0287720826451864,
-      "psi": 0.9874282321934217,
+      "psi": 0.9999748161721312,
       "central_value_error": 0.021625357891814464,
       "consistent": true,
       "reference_n_global": 3.0977092973890814,

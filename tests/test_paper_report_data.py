@@ -208,7 +208,9 @@ def test_external_validation_is_packaged_and_psi_is_labelled_operational():
     assert summary["psi_status"].startswith("operational definition, not from a cited formula")
     assert (rows["benchmark_id"] == "Model S").sum() == 1
     assert summary["kepler_legacy"]["stars"] == int(rows["benchmark_id"].str.startswith("KIC").sum())
-    assert np.isfinite(rows[["delta_n", "rms", "psi"]].to_numpy(dtype=float)).all()
+    assert np.isfinite(rows[["delta_n", "rms"]].to_numpy(dtype=float)).all()
+    # PSI compares radial profiles, so only Model S has one.
+    assert rows["psi"].notna().equals(rows["benchmark_id"] == "Model S")
 
 
 def test_paper_report_manifest_hashes_match():

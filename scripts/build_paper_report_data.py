@@ -551,9 +551,9 @@ def render_section_4_3(screening_rows: list[dict], summary: dict, coverage: str)
 
 
 PSI_STATUS = (
-    "operational definition, not from a cited formula: PSI = 1 / (1 + RMS of log10(predicted/reference)) "
-    "for Model S, and 1 / (1 + RMS of the fractional mass/age offsets) for Kepler LEGACY. Chapter 3 names "
-    "PSI but gives no formula; replace this if the thesis adopts a sourced definition."
+    "operational definition, not from a cited formula: shape-only similarity of ln(rho) on a common r/R grid, "
+    "weighted by the reference mass shell x^2 rho, PSI = max(0, R * 2 s_c s_r / (s_c^2 + s_r^2)). Derived in "
+    "Chapter 3 section 2.2. Model S only; Kepler LEGACY has no radial profile, so it has no PSI."
 )
 
 

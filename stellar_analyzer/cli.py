@@ -1324,8 +1324,8 @@ def build_parser() -> argparse.ArgumentParser:
         "Prints JSON (text for other programs) with, for each reference:\n"
         "  delta_n     difference in the polytropic index n\n"
         "  rms         typical size of the difference between the two\n"
-        "  psi         similarity score defined by this program: 1 = same,\n"
-        "              falling toward 0 as they differ\n"
+        "  psi         Model S only: how alike the two density curves are in\n"
+        "              shape (defined by this program, 1 = same, 0 = unlike)\n"
         "  consistent  true when the difference is within --threshold\n\n"
         "First choose what to check, then see that choice's help:\n"
         "  .\\stellar validate-external mesa --help",

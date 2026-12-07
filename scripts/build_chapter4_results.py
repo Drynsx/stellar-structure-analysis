@@ -1087,7 +1087,7 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w(f"* **Model S** vs the 1.0 Msun MESA-Web snapshot at {ms['computed_age_gyr']:.2f} Gyr: "
       f"delta_n = {ms['delta_n']:+.3f} (n_global {ms['reference_n_global'] + ms['delta_n']:.2f} vs "
       f"{ms['reference_n_global']:.2f} for Model S with the same fitter); density-profile RMS {_pct(ms['rms'])}; "
-      f"PSI = {ms['psi']:.3f}; central-pressure error {_pct(ms['central_value_error'])}; consistency threshold "
+      f"PSI = {ms['psi']:.5f}; central-pressure error {_pct(ms['central_value_error'])}; consistency threshold "
       f"{ms['consistency_threshold']:g}, result **{'consistent' if ms['consistent'] else 'not consistent'}**. The reference is "
       f"the full {ms['reference_rows']}-row Model S table, and Model S is fitted on the same kind of grid as the MESA star "
       f"({ms['reference_fit_grid']}). Fitted on its own native grid instead, Model S gives n = "
@@ -1111,7 +1111,7 @@ def build_report(d: dict, t: dict[str, pd.DataFrame], figs: dict[str, str]) -> s
     w(_md_table(t["t4_15_external_validation"][["benchmark_id", "computed_track", "computed_profile_number",
                                                 "computed_age_gyr", "delta_n", "rms", "psi", "central_value_error",
                                                 "consistent"]],
-                {"computed_age_gyr": ".2f"}))
+                {"computed_age_gyr": ".2f", "psi": ".5f"}))
     w("")
     w("For Kepler rows, delta_n is the fractional mass offset and central_value_error the fractional age offset.")
     w("")
